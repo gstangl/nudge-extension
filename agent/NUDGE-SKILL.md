@@ -46,6 +46,13 @@ Choose the toolbar label before starting the watcher:
   With Portless, use the worktree/app name; the shared proxy port is not a
   session identity.
 
+For an agent launched with Nudge's [ACP launcher](https://github.com/gstangl/nudge-extension/blob/main/INSTALL.md#opt-in-acp-launcher),
+use `groundworks-nudge acp-arm --label "<label>" --project "$PWD"` in the
+experiment worktree. This command checks or starts the bridge and binds only the
+active ACP session. Keep its returned agent ID. The launcher owns the watcher and
+wakes the same thread, so skip the direct watcher instructions and verify routing
+below. When resuming into a new launcher, arm again before accepting new feedback.
+
 Run the watcher as a managed long-running child process:
 
 ```sh

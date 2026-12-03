@@ -30,6 +30,28 @@ Safari does not require Chrome, Xcode, an Apple Developer account or a signed
 app for this temporary source-install path. It expires after Safari quits or
 24 hours; re-add the resource folder. Full Safari parity is not yet accepted.
 
+## Opt-in ACP launcher
+
+To receive a Nudge in an idle Claude Code or Codex ACP session, start the agent
+through Nudge's local ACP launcher. It forwards ACP version 1 and preserves the
+thread that explicitly arms it. For a Zed custom external agent, point
+`command` at the installed `groundworks-nudge` launcher. Use the appropriate
+`args` below, with the absolute path and arguments of your installed ACP agent:
+
+```json
+["acp", "claude-code", "--", "/absolute/path/to/claude-agent-acp"]
+```
+
+```json
+["acp", "codex", "--", "/absolute/path/to/codex-acp"]
+```
+
+Start the Sandbox in the configured custom agent thread. Its Nudge skill calls
+`acp-arm` from the experiment worktree. Each Sandbox needs its own worktree to
+keep browser feedback routed to its owner. Start a fresh custom thread if an
+existing thread was launched directly from the registry. Run just one active
+turn in a launcher while arming, so the launcher can identify its owner.
+
 ## Guided setup for agents
 
 This is the canonical setup procedure for Nudge's Skill and external entry

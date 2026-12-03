@@ -190,6 +190,8 @@ function usage() {
   resolve <#label|nudge_id> [--wait-evidence <ms>]
   bridge
   ensure-bridge
+  acp <claude-code|codex> -- <agent command> [args...]
+  acp-arm --label <name> --project <worktree>
   store-path`)
 }
 
@@ -203,6 +205,19 @@ if (command === 'help' || command === '--help' || command === '-h') {
 } else if (command === 'ensure-bridge') {
   const result = await ensureBridge({ port: PORT, store: resolveStoreDir(), bridge: path.join(ROOT, 'bridge', 'bridge.mjs') })
   print({ state: result.state, bridge: result.identity })
+} else if (command === 'acp') {
+  const [runtime, separator, executable, ...args] = rawArgs
+  if (separator !== '--') die('Separate the ACP agent command using --', 2)
+  const { proxyAcp } = await import('./acp-wake.mjs')
+  try { await proxyAcp(runtime, executable, args) }
+  catch (error) { die(error.message, 2) }
+} else if (command === 'acp-arm') {
+  if (typeof options.label !== 'string' || typeof options.project !== 'string') die('acp-arm requires --label and --project', 2)
+  const { armAcp } = await import('./acp-wake.mjs')
+  try {
+    await ensureBridge({ port: PORT, store: resolveStoreDir(), bridge: path.join(ROOT, 'bridge', 'bridge.mjs') })
+    print(await armAcp(options))
+  } catch (error) { die(error.message, 2) }
 } else if (command === 'watch') {
   const label = String(options.label || positionals.join(' ')).trim()
   if (!label) die('watch requires --label <name>')
@@ -217,14 +232,16 @@ if (command === 'help' || command === '--help' || command === '-h') {
   process.env.NUDGE_AGENT_RUNTIME = String(options.runtime || resolveAgentRuntime())
   process.env.NUDGE_AGENT_SURFACE = String(options.surface || resolveAgentSurface())
   process.env.NUDGE_WAKE = String(options.wake || resolveWake())
-  print({
+  const arming = {
     state: 'arming',
     agentId,
     label,
     runtime: process.env.NUDGE_AGENT_RUNTIME,
     surface: process.env.NUDGE_AGENT_SURFACE,
     wake: process.env.NUDGE_WAKE === 'push' ? 'push' : 'pull',
-  })
+  }
+  if (process.env.NUDGE_WATCH_JSON === '1') console.log(JSON.stringify(arming))
+  else print(arming)
   await import(path.join(ROOT, 'bridge', 'watch-nudges.mjs'))
 } else if (command === 'previews') {
   print(discoverPreviews({ cwd: options.project === undefined ? process.cwd() : String(options.project) }))

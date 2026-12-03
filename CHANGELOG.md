@@ -21,6 +21,10 @@ The changelog is English throughout.
 
 ## Unreleased
 
+- Added an opt-in ACP launcher for Claude Code and Codex. It binds a Nudge watcher
+  to the ACP session that opens the worktree and starts a turn there for new browser
+  work. The launcher and test fixtures use ACP version 1.
+
 ## 1.0.0-beta.4 · Bridge 0.21.0 — 2026-12-03 (A send that waits for its tab)
 
 Chrome numeric build: `1.0.0.5`; displayed version: `1.0.0-beta.4`.
