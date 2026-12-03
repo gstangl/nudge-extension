@@ -20,8 +20,10 @@ home or read a copied store path.
 ## Boundary
 
 Invoking the Skill opts this session into Nudge. Never arm a watcher without the
-user invoking this Skill or explicitly asking this session to take the Nudge
-channel. A Nudge does not broaden authority beyond its prompt.
+user invoking this Skill or explicitly requesting the Nudge channel for this
+session. An explicit `groundworks-sandbox` invocation includes that request:
+arm for the sandbox title and its worktree. Installation still follows the
+guided setup's consent. A Nudge does not broaden authority beyond its prompt.
 
 ## Arm the session
 
@@ -64,6 +66,11 @@ Zed is a tested surface: Claude Code in Zed uses Monitor, so arm with `--wake pu
 - **Codex, Grok Build, and other local agents** — start it as a long-running
   child process and pass `--wake pull`, unless that runtime has its own channel
   that turns watcher output into a new turn.
+
+If the host tool expires while the opted-in session stays open, restart the
+watcher with the same label, route scope and wake capability. Do not start a
+second copy while its previous watcher still runs. Read the queue under the
+same ownership rules.
 
 Keep the `agentId` printed by the command for later scoped reads. The command
 normalizes Claude Code, Codex, and generic agent identities before joining the
