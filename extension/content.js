@@ -1406,11 +1406,15 @@
     catch { result = await submitDirect(payload) } // same submissionId: the bridge deduplicates
     if (!result?.ok) { declaredReport(btn, 'failed', { reason: result?.error || 'rejected' }); say('alert', `${queueReason(result?.error)} — nothing delivered`); return }
     const what = `${result.id} · ${intent?.label || 'Nudge'}`
+    const stored = allPins.find(pin => pin.id === result.id)
+    const delivery = stored ? declaredDelivery(stored) : { agent: null, wake: null }
     if (result.queued) say('clock', `${what} — queued; see status`)
-    else if (agentLive && agentWake === 'pull') say('clock', `${what} — arrives with the next message`)
-    else if (agentLive) say('send', `${what} — agent working`)
-    else say('clock', `${what} — saved, no agent`)
-    declaredReport(btn, result.queued || !agentLive ? 'queued' : 'sent', { id: result.id, label: labelFor(result.id), agent: agentLive })
+    else if (delivery.wake === 'pull') say('clock', `${what} — arrives with the next message`)
+    else if (delivery.wake === 'push') say('send', `${what} — sent to ${delivery.agent}`)
+    else say('clock', `${what} — saved; see status`)
+    declaredReport(btn, result.queued || !agentLive ? 'queued' : 'sent', {
+      id: result.id, label: labelFor(result.id), agent: agentLive, recipient: delivery.agent, wake: delivery.wake,
+    })
   }
   const labelFor = (id) => { const p = allPins.find(x => x.id === id); return p ? numOf(p) : null }
   // ---------- declared status: what became of the page's own nudges ----------
@@ -1421,16 +1425,25 @@
   // A withdrawn nudge simply leaves the list. The page may ask again with
   // `groundworks-nudge:status-request` (it mounted after the last report).
   let lastStatus = ''
-  function declaredStatus() {
+  function declaredDelivery(pin) {
     const live = wsOk && agentLive
-    const nudges = allPins.filter(p => p.units?.length && samePage(p.url) && (p.status === 'open' || p.status === 'resolved')).slice(-20).map(p => ({
-      id: p.id, label: numOf(p), intent: p.intent || null, text: p.text || '', units: p.units.map(u => ({ id: u.id, label: u.label })),
-      createdAt: p.createdAt, resolvedAt: p.resolvedAt || null, amendments: p.amendments?.length || 0,
-      state: p.status === 'resolved' ? 'done' : !live ? 'waiting' : agentWake === 'pull' ? 'received' : 'working',
-    }))
+    if (!pin?.owner?.session) return { agent: live ? splitLabel(agentLabel || 'Agent').name : null, wake: live ? agentWake : null }
+    const watcher = wsOk ? agents.find(agent => agent.session === pin.owner.session) : null
+    return { agent: splitLabel(pin.owner.label || 'Agent').name, wake: watcher?.wake ?? null }
+  }
+  function declaredStatus() {
+    const route = declaredDelivery()
+    const nudges = allPins.filter(p => p.units?.length && samePage(p.url) && (p.status === 'open' || p.status === 'resolved')).slice(-20).map(p => {
+      const { agent, wake } = declaredDelivery(p)
+      return {
+        id: p.id, label: numOf(p), intent: p.intent || null, text: p.text || '', units: p.units.map(u => ({ id: u.id, label: u.label })),
+        createdAt: p.createdAt, resolvedAt: p.resolvedAt || null, amendments: p.amendments?.length || 0,
+        agent, state: p.status === 'resolved' ? 'done' : wake === 'push' ? 'working' : wake === 'pull' ? 'received' : 'waiting',
+      }
+    })
     // `source`: whether this tab is registered, without which no send leaves it
     const source = browserSource ? 'ready' : sourceError ? 'failed' : 'pending'
-    return { ready: mode !== 'off', source, bridge: wsOk, agent: live ? (agentLabel ? splitLabel(agentLabel).name : 'Agent') : null, nudges }
+    return { ready: mode !== 'off', source, bridge: wsOk, ...route, nudges }
   }
   function emitStatus(force = false) {
     // updatePill runs during start-up too, before every list below exists

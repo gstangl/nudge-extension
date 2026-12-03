@@ -133,6 +133,9 @@ in Chromium; it is not a blanket Safari acceptance claim:
 - **Wake capability is declared, never inferred from the editor.** A runtime that
   can start a turn from watcher output declares `push`; every other runtime is
   `pull`. A mid-task prompt waits until the Agent's current step yields.
+  A declared send reports the current recipient's capability to the page.
+  An existing order reports its recorded recipient and waits if that session
+  is unavailable, even when the host is assigned to another session.
 - **Parallel sessions coexist, routed per localhost** (origin-aware, 2026-07-07;
   supersedes the old "one live-watch session at a time"). The bridge keeps a
   roster of armed sessions; each localhost is owned by one agent — assigned in
