@@ -37,7 +37,7 @@ async function freePort() {
   return port
 }
 const proxyPort = await freePort(), bridgePort = await freePort()
-const env = { ...process.env, PORTLESS_STATE_DIR: state, PORTLESS_PORT: String(proxyPort), NUDGE_STORE: store, NUDGE_PORT: String(bridgePort), NUDGE_NO_RELOAD: '1' }
+const env = { ...process.env, PORTLESS_STATE_DIR: state, PORTLESS_PORT: String(proxyPort), PORTLESS_SYNC_HOSTS: '0', NUDGE_STORE: store, NUDGE_PORT: String(bridgePort), NUDGE_NO_RELOAD: '1' }
 const base = `http://127.0.0.1:${bridgePort}`
 function child(name, file, args, cwd = root, stdin = 'ignore') {
   const processHandle = spawn(process.execPath, [file, ...args], { cwd, env, stdio: [stdin, 'pipe', 'pipe'] })
@@ -71,8 +71,8 @@ try {
   assert((await identity()).agents.every(agent => Array.isArray(agent.hosts) && agent.hosts.length === 0))
   pass('Arming before preview startup leaves both sessions scoped and without foreign claims')
   child('app-a', portless, ['run', '--name', 'app', process.execPath, 'fixture.mjs'], a)
-  child('app-b', portless, ['run', '--name', 'app', process.execPath, 'fixture.mjs'], b)
   const previewsA = await until(() => { const p = run(['previews', '--project', a]); return p.previews.length === 1 && p.previews }, 'first worktree preview')
+  child('app-b', portless, ['run', '--name', 'app', process.execPath, 'fixture.mjs'], b)
   const previewsB = await until(() => { const p = run(['previews', '--project', b]); return p.previews.length === 1 && p.previews }, 'second worktree preview')
   const urlA = previewsA[0].url, urlB = previewsB[0].url
   assert.equal(new URL(urlA).protocol, tls ? 'https:' : 'http:')

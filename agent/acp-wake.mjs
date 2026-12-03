@@ -1,10 +1,12 @@
 import { spawn } from 'node:child_process'
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomUUID } from 'node:crypto'
 import fs from 'node:fs/promises'
-import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
+import { bridgeIdentity, ensureBridge } from '../bridge/lifecycle.mjs'
+import { resolveStoreDir } from './runtime.mjs'
 
 const cli = fileURLToPath(new URL('./groundworks-nudge.mjs', import.meta.url))
 const wakeMethods = new Set(['new', 'amended', 'withdrawn'])
@@ -14,45 +16,56 @@ const read = (stream, fn) => createInterface({ input: stream, crlfDelay: Infinit
   try { fn(JSON.parse(line)) } catch (error) { console.error('[nudge-acp]', error.message) }
 })
 
-function matchesSecret(header, token) {
-  const submitted = Buffer.from(header || '')
-  const expected = Buffer.from(`Bearer ${token}`)
-  return submitted.length === expected.length && timingSafeEqual(submitted, expected)
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms))
+
+async function requestAcp(action, fields = {}) {
+  const directory = process.env.NUDGE_ACP_DIR
+  const token = process.env.NUDGE_ACP_TOKEN
+  if (!directory || !token) throw new Error('This agent was not launched through groundworks-nudge acp.')
+  const id = randomUUID()
+  const request = path.join(directory, `${id}.arm`)
+  const answer = path.join(directory, `${id}.answer`)
+  const draft = request + '.tmp'
+  await fs.writeFile(draft, JSON.stringify({ ...fields, action, token }), { flag: 'wx', mode: 0o600 })
+  await fs.rename(draft, request)
+  const deadline = Date.now() + 7000
+  try {
+    while (Date.now() < deadline) {
+      let text
+      try { text = await fs.readFile(answer, 'utf8') }
+      catch (error) { if (error.code !== 'ENOENT') throw error }
+      if (text) {
+        const result = JSON.parse(text)
+        if (result.error) {
+          const error = new Error(result.error)
+          if (result.code) error.code = result.code
+          throw error
+        }
+        return result
+      }
+      await pause(100)
+    }
+    throw new Error('The ACP launcher did not acknowledge Nudge arming.')
+  } finally {
+    await Promise.all([request, answer].map(file => fs.rm(file, { force: true })))
+  }
 }
 
 export async function armAcp({ project, label }) {
-  const socketPath = process.env.NUDGE_ACP_SOCKET
-  const token = process.env.NUDGE_ACP_TOKEN
-  if (!socketPath || !token) throw new Error('This agent was not launched through groundworks-nudge acp.')
-  const body = JSON.stringify({ project: await fs.realpath(project), label })
-  return new Promise((resolve, reject) => {
-    const req = http.request({ socketPath, path: '/arm', method: 'POST', signal: AbortSignal.timeout(6000),
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', 'content-length': Buffer.byteLength(body) },
-    }, res => {
-      let raw = ''
-      res.setEncoding('utf8')
-      res.on('data', chunk => { raw += chunk })
-      res.on('end', () => {
-        try {
-          const result = JSON.parse(raw)
-          if (res.statusCode !== 200) throw new Error(result.error)
-          resolve(result)
-        } catch (error) { reject(error) }
-      })
-      res.on('error', reject)
-    })
-    req.on('error', reject)
-    req.end(body)
-  })
+  return requestAcp('arm', { project: await fs.realpath(project), label })
+}
+
+export function acpBridge(action) {
+  return requestAcp(action)
 }
 
 export async function proxyAcp(runtime, command, args) {
   if (!['claude-code', 'codex'].includes(runtime) || !command) {
     throw new Error('Usage: groundworks-nudge acp <claude-code|codex> -- <agent executable> [args...]')
   }
-  // Keep the socket path short for macOS. The containing directory is private.
-  const directory = await fs.mkdtemp('/tmp/groundworks-nudge-acp-')
-  const socketPath = path.join(directory, 'arm.sock')
+  // The tool process can use its private temporary directory even in a
+  // workspace sandbox that denies network and Unix socket access.
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'groundworks-nudge-acp-'))
   const token = randomUUID()
   const sessions = new Map()
   const requests = new Map()
@@ -115,49 +128,76 @@ export async function proxyAcp(runtime, command, args) {
     })
   }
 
-  const server = http.createServer(async (req, res) => {
-    const respond = (status, data) => {
-      res.writeHead(status, { 'content-type': 'application/json' })
-      res.end(JSON.stringify(data))
-    }
-    if (req.method !== 'POST' || req.url !== '/arm' || !matchesSecret(req.headers.authorization, token)) {
-      req.resume()
-      respond(403, { error: 'ACP arming is local to the launched agent.' })
-      return
-    }
-    try {
-      if (protocol !== 1) throw new Error('This Nudge launcher supports ACP protocol version 1.')
-      let body = ''
-      for await (const chunk of req) {
-        body += chunk
-        if (body.length > 8192) throw new Error('Nudge arming request is too large.')
-      }
-      const { project, label } = JSON.parse(body)
-      if (typeof project !== 'string' || !path.isAbsolute(project) || typeof label !== 'string' || !label.trim()) {
-        throw new Error('Arming requires a worktree and a session label.')
-      }
-      const active = [...sessions.values()].filter(state => !state.closed && (state.user.size || state.injected))
-      if (active.length !== 1) throw new Error('Cannot identify one active ACP session. Keep other turns in this launcher idle while arming.')
-      const [state] = active
-      const realProject = await fs.realpath(project)
-      if (state.closed || !(state.user.size || state.injected)) throw new Error('ACP session stopped before arming.')
-      if (state.project !== realProject || state.label !== label || !state.watcher) {
-        stopWatcher(state)
-        if (state.project !== realProject) state.events.length = 0
-        state.project = realProject
-        state.label = label
-        startWatcher(state)
-      }
-      respond(200, { state: 'arming', agentId: state.agentId, wake: 'push' })
-    } catch (error) { respond(409, { error: error.message }) }
+  const port = Number(process.env.NUDGE_PORT || 4700)
+  const startBridge = () => ensureBridge({
+    port, store: resolveStoreDir(),
+    bridge: fileURLToPath(new URL('../bridge/bridge.mjs', import.meta.url)),
   })
-  server.requestTimeout = 5000
+
+  async function handleRequest(body) {
+    if (protocol !== 1) throw new Error('This Nudge launcher supports ACP protocol version 1.')
+    const { project, label, action, token: supplied } = body
+    if (supplied !== token) throw new Error('The Nudge control channel is local to the launched agent.')
+    if (action === 'status') return bridgeIdentity({ port })
+    if (action === 'ensure') {
+      const result = await startBridge()
+      return { state: result.state, bridge: result.identity }
+    }
+    if (action !== 'arm') throw new Error('Unknown Nudge ACP action.')
+    if (typeof project !== 'string' || !path.isAbsolute(project) || typeof label !== 'string' || !label.trim()) {
+      throw new Error('Arming requires a worktree and a session label.')
+    }
+    const active = [...sessions.values()].filter(state => !state.closed && (state.user.size || state.injected))
+    if (active.length !== 1) throw new Error('Cannot identify one active ACP session. Keep other turns in this launcher idle while arming.')
+    const [state] = active
+    const realProject = await fs.realpath(project)
+    await startBridge()
+    if (state.closed || closing || !(state.user.size || state.injected)) throw new Error('ACP session stopped before arming.')
+    if (state.project !== realProject || state.label !== label || !state.watcher) {
+      stopWatcher(state)
+      if (state.project !== realProject) state.events.length = 0
+      state.project = realProject
+      state.label = label
+      startWatcher(state)
+    }
+    return { state: 'arming', agentId: state.agentId, wake: 'push' }
+  }
+
+  let processing = false
+  async function processRequests() {
+    if (processing || closing) return
+    processing = true
+    try {
+      for (const name of await fs.readdir(directory)) {
+        const requestId = name.match(/^([0-9a-f-]{36})\.arm$/)?.[1]
+        if (!requestId || closing) continue
+        const request = path.join(directory, name)
+        let result
+        try {
+          const info = await fs.lstat(request)
+          if (!info.isFile() || info.size > 8192) throw new Error('Invalid ACP arming request.')
+          const text = await fs.readFile(request, 'utf8')
+          if (text.length > 8192) throw new Error('ACP arming request is too large.')
+          result = await handleRequest(JSON.parse(text))
+        } catch (error) { result = { error: error.message, code: error.code ?? error.cause?.code } }
+        if (closing) return
+        const answer = path.join(directory, `${requestId}.answer`)
+        await fs.rm(request, { force: true })
+        await fs.writeFile(answer + '.tmp', JSON.stringify(result), { mode: 0o600 })
+        await fs.rename(answer + '.tmp', answer)
+      }
+    } catch (error) {
+      if (!closing) console.error('[nudge-acp] arming:', error.message)
+    } finally { processing = false }
+  }
+  const arming = setInterval(processRequests, 100)
+  arming.unref()
 
   const close = async () => {
     if (closing) return
     closing = true
     for (const state of sessions.values()) stopWatcher(state)
-    server.close()
+    clearInterval(arming)
     clientInput?.close()
     process.stdin.pause()
     if (child && child.exitCode === null && child.signalCode === null) child.kill()
@@ -165,9 +205,8 @@ export async function proxyAcp(runtime, command, args) {
   }
 
   try {
-    await new Promise((resolve, reject) => { server.once('error', reject); server.listen(socketPath, resolve) })
     child = spawn(command, args, { stdio: ['pipe', 'pipe', 'inherit'], env: {
-      ...process.env, NUDGE_ACP_SOCKET: socketPath, NUDGE_ACP_TOKEN: token,
+      ...process.env, NUDGE_ACP_DIR: directory, NUDGE_ACP_TOKEN: token,
     } })
     child.stdin.on('error', () => void close())
     process.stdout.on('error', () => void close())
