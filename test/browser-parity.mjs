@@ -13,8 +13,11 @@ import { pressExtension, grantCurrentSite, setFixtureTitle, openPermissionWindow
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const sleep = ms => new Promise(r => setTimeout(r, ms))
-const PORT = 4822, DRIVER = 4821
-let PAGE = Number(process.env.NUDGE_TEST_PAGE_PORT || 0)
+const PORT = Number(process.env.NUDGE_PARITY_BRIDGE_PORT || 4822), DRIVER = 4821
+let PAGE = Number(process.env.NUDGE_PARITY_PAGE_PORT || 0)
+const isolatedPort = port => Number.isInteger(port) && port > 0 && port <= 65535 && ![4700, 1355, DRIVER].includes(port)
+assert(isolatedPort(PORT) && (PAGE === 0 || isolatedPort(PAGE)), 'Use valid isolated parity ports')
+assert.notEqual(PORT, PAGE)
 const B = `http://localhost:${PORT}`
 const isChrome = process.argv.includes('--chromium')
 const headless = process.argv.includes('--headless')

@@ -87,7 +87,11 @@ try {
   children.push(entry)
   await until(async () => (await fetch(`http://127.0.0.1:${driverPort}/status`)).ok, 'SafariDriver ready')
   safari = new SafariDriver(`http://127.0.0.1:${driverPort}`)
-  await safari.start()
+  try { await safari.start() }
+  catch (error) {
+    if (/Allow remote automation/i.test(error.message)) error.prerequisite = true
+    throw error
+  }
   report.safariVersion = safari.capabilities.browserVersion
   assert(Number.parseInt(report.safariVersion) >= 26)
 
@@ -133,7 +137,7 @@ try {
     assert.equal(run(['context', '--agent-id', 'worktree-a', '--url', first]).open.length, 1)
     assert.equal(run(['context', '--agent-id', 'worktree-a', '--url', second]).open.length, 0)
     assert.equal(run(['context', '--agent-id', 'worktree-b', '--url', second]).open.length, 1)
-    pass('Actual Safari page POSTs wake only the correct worktree watcher and retain URL-scoped CLI context')
+    pass('Actual Safari page POSTs reach only the correct worktree watcher and retain URL-scoped CLI context')
     await safari.reload()
     await probe(second, 'Worktree B')
   }

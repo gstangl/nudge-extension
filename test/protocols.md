@@ -3,6 +3,33 @@
 Structured testing in three suites. Every entry: what it guards, how it runs,
 last result. Legend: ✅ passed · ⚠️ passed with finding · ⬜ not yet run.
 
+## Mandatory text input and submission — Safari and Chrome
+
+Text entry and delivery are release gates. Run `node test/input-contract.mjs`:
+real keyboard and pointer actions on HTTP **and HTTPS**, an isolated bridge/store,
+and a page whose early window/document capture handlers take canvas shortcuts
+and steal focus after three keys. `run-browser-regression.mjs` includes this gate
+immediately after Suite A, so CI must pass it on every extension change.
+
+A `.fill()` call, assigning `.value`, or dispatching artificial keyboard events
+cannot prove this gate: they bypass the page keyboard handling that broke real
+input. Check the field after the third character, pause, then continue typing.
+
+| Contract | Required proof |
+|---|---|
+| I01 Continuous typing | Composer and History amendment accept a full sentence beyond three characters, including shortcut letters, numbers, spaces and Unicode; retain focus and exact text after a pause |
+| I02 Editing and multiline | Real arrow, Backspace and Shift+Enter actions preserve the expected text, selection/caret and focus; Shift+Enter inserts a newline |
+| I03 Submission | Composer Enter and Send click store the exact prompt once and close the composer; Tab reaches the controls and Space activates Send |
+| I04 History amendments | Enter and the amendment button append the exact text once to the original prompt; multiline entry works |
+| I05 Page isolation | Nudge keydown/keypress/keyup do not trigger canvas shortcuts or move focus; ordinary page inputs, canvas shortcuts and P/F switching from the toolbar still work; preserve the existing Escape/dialog contract |
+| I06 Failed delivery | A rejected transport retains exact typed work durably across reload; reconnect delivers once and leaves the input controls usable |
+| I07 Real-browser acceptance | Repeat typing, editing, keyboard/button submission and amendments in the actual target app in each browser; native clipboard, IME composition and browser/editor-specific focus behavior require their own real-browser evidence |
+
+Retain the browser version, resource digest, per-case result and screenshots.
+Chromium automation does not close real Safari acceptance. The existing shared
+parity runner additionally checks real pointer/keyboard interaction in each
+runtime; its ordinary fixture alone did not cover early canvas capture handlers.
+
 ## Mandatory toolbar interaction parity — Safari and Chrome
 
 The floating **in-page** Nudge toolbar is a release gate, not optional visual
@@ -44,6 +71,9 @@ separate installation gate, not proven by dragging this in-page toolbar.
   real Git worktrees, an isolated real Portless proxy on a random side port,
   two real servers/watchers and Chromium extension delivery. Requires Node 24+
   and an installed Portless CLI; never reuses the live proxy or prompt store.
+  Repeat with `--tls` for HTTPS (isolated certificates, no system trust changes);
+  add `--visible` for visible Chromium. Both lanes check `status --check`,
+  listener ownership with shared proxy route PIDs and explicit `watch --url`.
   Guards automatic late-start binding, full-host ownership, distinct internal
   ports, no cross-wake, URL-scoped CLI, native hooks, older watcher pairing
   and reload. Run after preview-discovery, host-claim or Skill binding changes.
@@ -77,10 +107,12 @@ separate installation gate, not proven by dragging this in-page toolbar.
   See [Safari guide](../docs/SAFARI.md).
 - `node test/browser-parity.mjs --chromium --headless` — same shared contract in
   explicitly headless Chromium, side bridge 4822 and a fresh dual-stack page port.
-  `NUDGE_TEST_PAGE_PORT` optionally selects a fixed fixture port. Real pointer
+  `NUDGE_PARITY_PAGE_PORT` optionally selects a fixed fixture port. Real pointer
   drag, keyboard, multi-select, draft, amend/withdraw and exact PNG/JPEG pixels.
   This is implementation verification, not Safari or native-app acceptance.
-- `node test/run-browser-regression.mjs --headless` — serial isolated A/F/L/M/O/P/Q/N/X/Y/Z/I
+  If a default side port is occupied, set `NUDGE_PARITY_BRIDGE_PORT` and
+  `NUDGE_PARITY_PAGE_PORT` to free isolated ports; leave the existing listener alone.
+- `node test/run-browser-regression.mjs --headless` — serial isolated A/F/L/M/O/P/Q/U/N/X/Y/Z/I
   regression with native startup disabled before loading. Omit `--headless` for
   visible Chromium. Never run browser suites concurrently: focus and ports are
   shared. Per-suite logs and the exact staged resource digest are retained.
@@ -141,6 +173,19 @@ separate installation gate, not proven by dragging this in-page toolbar.
   a late-hydrating element is found again, and a mark whose element is gone keeps
   its frozen context instead of silently re-anchoring. Run after any change to the
   session snapshot, the pick context or the composer lifecycle.
+- `node test/units-intents.mjs` — **Suite U (Declared send)**, side port 4796,
+  page server 5197: a variant-bar fixture with re-rendered rounds, presses
+  shielded at window capture and clicks stopped at the bar. A trusted click on
+  the page's send button delivers the units selected across rounds, the
+  intent, the text and the page's current unit, and reports back on the
+  button; `data-nudge-send-label` names the intent; a scripted click, an empty
+  choice and Nudge switched off send nothing; an element nudge carries the
+  page context; the page hears its own nudges waiting and then done; a trusted
+  click on `data-nudge-withdraw` pulls an open one back (a scripted click and a
+  done nudge do not); a quiet page hides toolbar and toasts while sending, and
+  the icon or P show the toolbar without switching Nudge off. Run after any
+  change to the declared send, the payload, the page context, the status
+  report or the toolbar toggle.
 - `node test/amend.mjs` — **Suite N (Amend)**, side port 4788: append-only
   follow-ups to an open nudge — original immutable + inbox mirror, order,
   resolved refuses (409), a REAL watcher re-wakes on the amendment, and the
@@ -601,7 +646,7 @@ extension re-pointed to the dead port 4799 (no fetch can reach the live bridge).
 | Q11 | Single-element highlight and composer follow real page scrolling; draft, selection, focus and disabled Send state survive | ✅ 2026-10-03 |
 | Q12 | Nested scrolling and responsive viewport changes refresh both anchor positions | ✅ 2026-10-03 |
 | Q13 | Scrolling after element removal hides the stale highlight, preserves the draft and never revives a cancelled composer | ✅ 2026-10-03 |
-| Q15 | Real context-header drags recover clipped region/element composers; release/blur, focus/caret, pending Send, page isolation, scroll/reload position, viewport containment and Send/Cancel remain correct | See composer-drag evidence; headless Chromium only |
+| Q15 | Real context-header drags recover clipped region/element composers; release/blur, focus/caret, pending Send, page isolation, scroll/reload position, viewport containment and Send/Cancel remain correct | Automated by [Suite Q Q15](reload-resilience.mjs); real-browser acceptance is separate |
 | Q14 | Freeform follows nested/page scrolling; persisted capture rectangle and stroke agree, and reload retains region geometry | ✅ 2026-10-03 |
 | Q17 | Arrow alignment after bottom-edge clamping, growing/shrinking drafts and left/right placement | ✅ 2026-10-03 (headless Chromium; 100px before, 0px after) |
 | Q16 | Changed tab identity and transient retry-storage read failure recover the exact original submission without duplicates | ✅ 2026-10-03 |
