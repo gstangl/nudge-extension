@@ -21,6 +21,22 @@ The changelog is English throughout.
 
 ## Unreleased
 
+## 1.0.0-beta.4 · Bridge 0.21.0 — 2026-12-03 (A send that waits for its tab)
+
+Chrome numeric build: `1.0.0.5`; displayed version: `1.0.0-beta.4`.
+
+### Fixed
+- A tab whose registration timed out (seen on a machine under heavy load) lost
+  every declared send with `reason: source`, while the page still named a
+  listening agent. The registration is now retried on its own with growing
+  pauses, the bridge learns a late one, and a click on a declared send waits up
+  to about 12 seconds for it instead of failing on the first miss.
+
+### Added
+- `groundworks-nudge:status` carries `source` (`pending`, `ready`, `failed`):
+  whether this tab is registered, without which no send leaves it. A failed
+  declared send also reports `detail`, the registration's own error.
+
 ## 1.0.0-beta.3 · Bridge 0.21.0 — 2026-11-18 (Declared send)
 
 Chrome numeric build: `1.0.0.4`; displayed version: `1.0.0-beta.3`.
