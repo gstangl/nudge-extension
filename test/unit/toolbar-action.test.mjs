@@ -3,9 +3,11 @@ import fs from 'node:fs'
 import vm from 'node:vm'
 
 const worker = fs.readFileSync(new URL('../../extension/sw.js', import.meta.url), 'utf8')
+const stateStart = worker.indexOf('const LOCAL_TAB =')
+const stateEnd = worker.indexOf('async function toggle(')
 const start = worker.indexOf('// ---------- toolbar icon as status display ----------')
 const end = worker.indexOf('// ---------- bridge lifecycle via native messaging ----------')
-if (start < 0 || end <= start) throw new Error('Toolbar action worker section not found')
+if (stateStart < 0 || stateEnd <= stateStart || start < 0 || end <= start) throw new Error('Toolbar action worker section not found')
 const event = () => {
   const listeners = []
   return { addListener: listener => listeners.push(listener), emit: (...args) => listeners.forEach(listener => listener(...args)) }
@@ -28,7 +30,7 @@ function harness() {
     constructor(width, height) { state.canvases++; this.width = width; this.height = height }
     getContext() { return { scale() {}, stroke() {}, getImageData: () => ({ width: this.width, height: this.height }) } }
   }
-  vm.runInNewContext(worker.slice(start, end), { chrome: api, OffscreenCanvas: Canvas, Path2D: class {} })
+  vm.runInNewContext(worker.slice(stateStart, stateEnd) + worker.slice(start, end), { chrome: api, OffscreenCanvas: Canvas, Path2D: class {} })
   const send = (message = live, tabId = 1) => api.runtime.onMessage.emit(message, { tab: { id: tabId } })
   return { state, api, send }
 }

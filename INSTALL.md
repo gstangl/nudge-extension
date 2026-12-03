@@ -196,7 +196,8 @@ add it by default; if `groundworks-nudge help` prints "command not found", add
    click the Nudge icon in Chrome's toolbar once, or reload the extension in
    `chrome://extensions`, and try again.)
 2. The dark **Nudge toolbar** appears at the top right of the page. The small
-   dot on its left is grey or amber for now.
+   dot on its left is grey or amber for now. If the tab was already open when
+   you loaded Nudge, reload that tab after saving any unsent work.
 3. Arm an agent session **on the project you want to change**, not in this
    repository. The Skill is user-level; after step 4 it is available
    everywhere.
@@ -311,7 +312,10 @@ healthy older bridge.
    in the agent chat after you prompt from the page.
 4. **Toolbar vanished after a code update.** A small pill says "Nudge updated
    — press ⌘R to reload the toolbar". Do that.
-5. **Everything else:** open an issue with the output of
+5. **Toolbar missing in an already open tab.** Click the Nudge icon. A ↻
+   badge and the icon tooltip ask you to reload the tab. Save any unsent work
+   before reloading.
+6. **Everything else:** open an issue with the output of
    `groundworks-nudge status` and the browser/version. Redact local paths,
    session IDs and project details before posting publicly.
 

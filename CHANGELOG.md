@@ -21,6 +21,9 @@ The changelog is English throughout.
 
 ## Unreleased
 
+- In tabs opened before Nudge loaded, the extension action shows a reload hint
+  without discarding the page or its input.
+
 - Added an opt-in ACP launcher for Claude Code and Codex. It binds a Nudge watcher
   to the ACP session that opens the worktree and starts a turn there for new browser
   work. The launcher and test fixtures use ACP version 1.
