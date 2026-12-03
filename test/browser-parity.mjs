@@ -165,6 +165,8 @@ try {
     assert((await inspect('.who')).text.includes('Pull'))
   })
   await check('live push/pull changes update the toolbar and open status menu without reload', async () => {
+    // The initial font and wake badge can shift the status dot under real input.
+    await settledToolbar()
     await click('.status')
     await until(async () => (await inspect('.sm-body'))?.text.includes('next message'), 'initial pull explanation')
     owner.wake = 'push'; await hb()
