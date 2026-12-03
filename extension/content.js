@@ -28,6 +28,7 @@
   }
   let browserSource = null
   let sourceRequest = null
+  let sourceError = null // why the last registration failed; null while none has
   function ensureSource() {
     if (browserSource) return Promise.resolve(browserSource)
     // A transient startup/navigation race must not disable sending for the
@@ -36,10 +37,11 @@
       .then(() => boundedReply(chrome.runtime.sendMessage({ type: 'nudge-source-register', document: documentToken })))
       .then(result => {
         browserSource = result?.ok ? result.source : null
-        if (!browserSource) console.warn('[groundworks-nudge] tab registration failed:', result?.error || 'worker returned no source')
+        sourceError = browserSource ? null : String(result?.error || 'worker returned no source')
+        if (!browserSource) console.warn('[groundworks-nudge] tab registration failed:', sourceError)
         return browserSource
       })
-      .catch(error => { console.warn('[groundworks-nudge] tab registration failed:', String(error)); return null })
+      .catch(error => { sourceError = String(error); console.warn('[groundworks-nudge] tab registration failed:', sourceError); return null })
       .finally(() => { sourceRequest = null })
     return sourceRequest
   }
@@ -1340,6 +1342,34 @@
       say('alert', 'Send failed — nothing delivered')
     }).finally(() => { declaredBusy = false })
   }
+  // A registration lost to a busy machine or a navigation race is tried again
+  // on its own (2026-12-03): until then the tab cannot send, and the page that
+  // owns the choice would go on naming a listening agent.
+  const SOURCE_RETRY_MS = [1000, 2000, 4000, 8000, 15000]
+  let sourceTimer = null
+  let sourceTries = 0
+  async function keepSource() {
+    clearTimeout(sourceTimer)
+    sourceTimer = null
+    if (dead) return
+    if (await ensureSource()) {
+      sourceTries = 0
+      // the bridge learnt this tab without its identity; tell it again
+      try { if (sock?.readyState === 1) sock.send(JSON.stringify({ type: 'hello', url: location.href, browserSource })) } catch { /* connection changed */ }
+    } else if (!dead) {
+      sourceTimer = setTimeout(keepSource, SOURCE_RETRY_MS[Math.min(sourceTries++, SOURCE_RETRY_MS.length - 1)])
+    }
+    emitStatus()
+  }
+  // One click waits for a slow registration instead of failing on the first miss.
+  async function sourceWithin(ms) {
+    const until = Date.now() + ms
+    while (!await ensureSource()) {
+      if (dead || Date.now() >= until) return null
+      await new Promise(done => setTimeout(done, 700))
+    }
+    return browserSource
+  }
   async function sendDeclared(btn) {
     if (declaredBusy) return
     declaredBusy = true
@@ -1353,7 +1383,7 @@
     const text = (field && 'value' in field ? field.value : '').trim()
     declaredReport(btn, 'sending', {})
     await sourceReady
-    if (!await ensureSource()) { declaredReport(btn, 'failed', { reason: 'source' }); say('alert', 'Tab registration unavailable — try again'); return }
+    if (!await sourceWithin(12000)) { declaredReport(btn, 'failed', { reason: 'source', detail: sourceError }); say('alert', 'Tab registration unavailable — try again'); return }
     const ctx = (n) => { const selector = cssPath(n); const r = n.getBoundingClientRect(); return { ...elementContext(n, selector, sourceHint(n)), rect: { x: r.left, y: r.top, w: r.width, h: r.height } } }
     const payload = {
       text, author,
@@ -1398,7 +1428,9 @@
       createdAt: p.createdAt, resolvedAt: p.resolvedAt || null, amendments: p.amendments?.length || 0,
       state: p.status === 'resolved' ? 'done' : !live ? 'waiting' : agentWake === 'pull' ? 'received' : 'working',
     }))
-    return { ready: mode !== 'off', bridge: wsOk, agent: live ? (agentLabel ? splitLabel(agentLabel).name : 'Agent') : null, nudges }
+    // `source`: whether this tab is registered, without which no send leaves it
+    const source = browserSource ? 'ready' : sourceError ? 'failed' : 'pending'
+    return { ready: mode !== 'off', source, bridge: wsOk, agent: live ? (agentLabel ? splitLabel(agentLabel).name : 'Agent') : null, nudges }
   }
   function emitStatus(force = false) {
     // updatePill runs during start-up too, before every list below exists
@@ -1410,7 +1442,7 @@
       document.dispatchEvent(new CustomEvent('groundworks-nudge:status', { detail }))
     } catch { /* not started yet, or the page is gone */ }
   }
-  function onStatusRequest() { emitStatus(true) }
+  function onStatusRequest() { emitStatus(true); if (!browserSource && !sourceRequest && !sourceTimer) keepSource() }
   // `data-nudge-withdraw="<nudge id>"`: a trusted click pulls one of this page's
   // open declared nudges back (the same withdrawal as the History ×), so the page
   // can offer to change it. Reported as `groundworks-nudge:withdrawn` on document.
@@ -1991,6 +2023,7 @@
   window.addEventListener('click', onClickSuppress, true)
   window.addEventListener('click', onDeclaredSend, true)
   document.addEventListener('groundworks-nudge:status-request', onStatusRequest)
+  keepSource()
   // Window capture keeps page shortcuts ahead of document-capture dialogs.
   // Earlier page listeners on window can still consume keys. page-hook.js
   // fences keys from Nudge chrome at document_start, before those listeners;
@@ -2143,6 +2176,7 @@
       window.removeEventListener('click', onClickSuppress, true)
       window.removeEventListener('click', onDeclaredSend, true)
       document.removeEventListener('groundworks-nudge:status-request', onStatusRequest)
+      clearTimeout(sourceTimer)
       chromeWatch.disconnect()
       document.documentElement.removeAttribute('data-nudge-send-ready')
       window.removeEventListener('keydown', onWinKeyDown, true)
