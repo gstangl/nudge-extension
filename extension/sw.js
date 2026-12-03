@@ -4,14 +4,28 @@ importScripts('platform.js')
 const NUDGE_PLATFORM = globalThis.__nudgePlatform
 // Register native activation before queue setup and decorative icon work.
 // A secondary initialization failure must not leave a visible, untoggleable UI.
-async function toggle(tabId) {
-  try { await chrome.tabs.sendMessage(tabId, { type: 'nudge-toggle' }) } catch { /* no content script on this tab */ }
+const LOCAL_TAB = /^https?:\/\/(localhost|127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+localhost)([:/]|$)/
+const tabActionStates = new Map()
+const defaultActionTitle = chrome.runtime.getManifest?.()?.action?.default_title ?? 'Groundworks Nudge'
+async function toggle(tab) {
+  const tabId = tab.id
+  try { await chrome.tabs.sendMessage(tabId, { type: 'nudge-toggle' }) }
+  catch {
+    if (!LOCAL_TAB.test(tab.url || '')) return
+    tabActionStates.delete(tabId)
+    // Existing tabs can predate our content script. Leave their state intact.
+    await Promise.allSettled([
+      chrome.action.setBadgeBackgroundColor({ tabId, color: '#945700' }),
+      chrome.action.setBadgeText({ tabId, text: '↻' }),
+      chrome.action.setTitle?.({ tabId, title: 'Groundworks Nudge — reload this tab to show the toolbar' }),
+    ])
+  }
 }
-chrome.action.onClicked.addListener((tab) => tab?.id && toggle(tab.id))
+chrome.action.onClicked.addListener(tab => tab?.id && toggle(tab))
 chrome.commands.onCommand.addListener(async (cmd) => {
   if (cmd !== 'toggle-nudge') return
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true })
-  if (tab?.id) toggle(tab.id)
+  if (tab?.id) await toggle(tab)
 })
 importScripts('queue.js')
 NudgeQueue.install(chrome, NUDGE_PLATFORM)
@@ -282,7 +296,6 @@ function iconImages(color) {
   if (!iconCache.has(color)) iconCache.set(color, { 16: drawCrosshairIcon(16, color), 32: drawCrosshairIcon(32, color), 48: drawCrosshairIcon(48, color) })
   return iconCache.get(color)
 }
-const tabActionStates = new Map()
 const GREEN = '#3fa34d', AMBER = '#d9a441', RED = '#d0342c', GREY = '#9a948b' // green/amber match the pill's dot
 try {
   Promise.resolve(chrome.action.setIcon({ imageData: iconImages(GREY) })).catch(() => {})
@@ -309,6 +322,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
       chrome.action.setIcon({ tabId, imageData: iconImages(color) }),
       chrome.action.setBadgeBackgroundColor({ tabId, color }),
       chrome.action.setBadgeText({ tabId, text }),
+      chrome.action.setTitle?.({ tabId, title: defaultActionTitle }),
     ]).catch(retry)
   } catch { retry() }
 })
@@ -319,7 +333,6 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 // grey while the toolbar kept running top right — two displays contradicting
 // each other (2026-08-05, estimate/#/ersteinschaetzung).
 // So re-fetch the state after every navigation; the tab knows it.
-const LOCAL_TAB = /^https?:\/\/(localhost|127\.0\.0\.1|(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+localhost)([:/]|$)/
 chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
   if (info.url || info.status === 'loading' || info.status === 'complete') tabActionStates.delete(tabId)
   if (!info.url && info.status !== 'complete') return // title, favicon and audio updates are none of our business
