@@ -6,7 +6,7 @@
   "description": "Nudge test suites. `npm test` runs the fast Vitest units (unit/); the .mjs files are the spawned-bridge integration/e2e harnesses, run per protocols.md (node test/<suite>.mjs).",
   "type": "commonjs",
   "engines": {
-    "node": ">=22"
+    "node": "^22.12.0 || ^24.0.0 || >=26.0.0"
   },
   "scripts": {
     "test": "vitest run",
@@ -18,6 +18,6 @@
     "playwright": "^1.65.1"
   },
   "devDependencies": {
-    "vitest": "~3.2.0"
+    "vitest": "~5.1.2"
   }
 }

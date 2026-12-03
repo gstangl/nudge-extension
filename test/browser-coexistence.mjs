@@ -196,6 +196,9 @@ try {
     assert.deepEqual(metadata.afterEvidence, { status: 'pending', reason: 'source_unavailable' })
   })
   await check('offline queues are durable, independent and retain original tokens', async () => {
+    // Bridge persistence precedes the worker's acknowledgement and queue removal.
+    // Finish the online deliveries before testing the contents of the offline queues.
+    await until(async () => !(await queue(A)).length && !(await queue(B)).length, 'online queues drained before disconnect')
     await stopBridge()
     await domPrompt(a2, '[TEST-coexistence] offline A', { queued: true })
     await domPrompt(b, '[TEST-coexistence] offline B', { queued: true })
