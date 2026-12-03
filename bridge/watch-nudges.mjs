@@ -23,14 +23,26 @@ const PORT = Number(process.env.NUDGE_PORT || 4700) // the bridge is port-config
 const STORE = path.join(STORE_DIR, 'store.json')
 const scopedProject = process.env.NUDGE_PROJECT || null
 const explicitHost = process.env.NUDGE_PREVIEW_URL ? previewHost(process.env.NUDGE_PREVIEW_URL) : null
-let previewHosts = null
+const jsonWake = process.env.NUDGE_WATCH_JSON === '1'
+let previewHosts = jsonWake ? [] : null
+function announce(kind, id, url, mine, text) {
+  if (!jsonWake) { console.log(text); return }
+  // An ACP turn requires proof that this exact session still owns the URL.
+  if (mine && ownsPreview(url)) console.log(JSON.stringify({ kind, id }))
+}
 const seen = new Set()
 const seenId = new Set() // ids ever woken for — a later key on a known id = an amendment
 let first = true
 
 function scan() {
   let pins
-  try { pins = JSON.parse(fs.readFileSync(STORE, 'utf8')).pins } catch { return } // mid-write — next event retries
+  try { pins = JSON.parse(fs.readFileSync(STORE, 'utf8')).pins }
+  catch (error) {
+    // When the bridge has never stored a prompt, seed an empty baseline now.
+    // The first browser event must not be mistaken for an existing prompt.
+    if (error.code !== 'ENOENT' || !first) return
+    pins = []
+  }
   scanPins(pins)
   scanWithdrawn()
 }
@@ -54,7 +66,7 @@ function announceWithdrawn({ id, label, url, owner, at }) {
   // agent never had it and a "stop" line would be noise about unknown work
   if (!seenId.has(id)) return
   const when = at ? ` (${String(at).slice(11, 16)})` : ''
-  console.log(`Nudge ${id}${label ? ` (#${label})` : ''} WITHDRAWN${when} — the user discarded it. Stop work on it IMMEDIATELY, do not commit, do not resolve. ${url || ''}`.trim())
+  announce('withdrawn', id, url, mine, `Nudge ${id}${label ? ` (#${label})` : ''} WITHDRAWN${when} — the user discarded it. Stop work on it IMMEDIATELY, do not commit, do not resolve. ${url || ''}`.trim())
 }
 function scanWithdrawn() {
   let files
@@ -97,17 +109,17 @@ function scanPins(pins) {
     const ownerless = !p.owner?.session // no session-level owner -> use the global gate
     if (!first && (mine || (ownerless && isOwner !== false && ownsPreview(p.url)))) {
       if (isAmendWake && lastAmend) {
-        console.log(`Nudge ${p.id} amended: ${lastAmend.text.slice(0, 120)} — ${p.url}`)
+        announce('amended', p.id, p.url, mine, `Nudge ${p.id} amended: ${lastAmend.text.slice(0, 120)} — ${p.url}`)
       } else {
         const sel = p.target?.selector || '?'
         // a page-declared unit names itself; an intent turns even an empty
         // nudge into a work order ("New round" on two variants needs no words)
         const units = p.units?.length ? p.units.map(u => `${u.label} [${u.id}]`).join(' + ').slice(0, 200) : null
         if (p.intent) {
-          console.log(`New nudge ${p.id} · intent ${p.intent.id} (${p.intent.label}) on ${units}${p.text ? `: ${p.text.slice(0, 120)}` : ''} — ${p.url}`)
+          announce('new', p.id, p.url, mine, `New nudge ${p.id} · intent ${p.intent.id} (${p.intent.label}) on ${units}${p.text ? `: ${p.text.slice(0, 120)}` : ''} — ${p.url}`)
         } else {
           const text = p.text ? p.text.slice(0, 120) : '[mark only — the user will reference it in chat]'
-          console.log(`New nudge ${p.id}: ${text} @ ${units || sel} — ${p.url}`)
+          announce('new', p.id, p.url, mine, `New nudge ${p.id}: ${text} @ ${units || sel} — ${p.url}`)
         }
       }
     }
@@ -211,7 +223,7 @@ function heartbeat() {
     .then(r => r.json())
     .then(({ owner, replaced }) => {
       if (replaced) process.exit(0) // same session armed a newer watcher
-      if (owner === true && isOwner === false) console.log('Watch channel taken over — this session is now the owner.')
+      if (!jsonWake && owner === true && isOwner === false) console.log('Watch channel taken over — this session is now the owner.')
       isOwner = owner !== false
     })
     .catch(() => { /* bridge down — the icon shows it */ })

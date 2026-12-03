@@ -7,6 +7,7 @@ import path from 'node:path'
 import net from 'node:net'
 import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
+import { createInterface } from 'node:readline'
 import { chromium } from 'playwright'
 import { stageBrowserResources } from './browser-joint-coexistence.mjs'
 
@@ -36,10 +37,10 @@ async function freePort() {
   return port
 }
 const proxyPort = await freePort(), bridgePort = await freePort()
-const env = { ...process.env, PORTLESS_STATE_DIR: state, PORTLESS_PORT: String(proxyPort), NUDGE_STORE: store, NUDGE_PORT: String(bridgePort), NUDGE_NO_RELOAD: '1' }
+const env = { ...process.env, PORTLESS_STATE_DIR: state, PORTLESS_PORT: String(proxyPort), PORTLESS_SYNC_HOSTS: '0', NUDGE_STORE: store, NUDGE_PORT: String(bridgePort), NUDGE_NO_RELOAD: '1' }
 const base = `http://127.0.0.1:${bridgePort}`
-function child(name, file, args, cwd = root) {
-  const processHandle = spawn(process.execPath, [file, ...args], { cwd, env, stdio: ['ignore', 'pipe', 'pipe'] })
+function child(name, file, args, cwd = root, stdin = 'ignore') {
+  const processHandle = spawn(process.execPath, [file, ...args], { cwd, env, stdio: [stdin, 'pipe', 'pipe'] })
   const entry = { name, processHandle, output: '' }
   for (const pipe of [processHandle.stdout, processHandle.stderr]) pipe.on('data', data => { entry.output += data.toString() })
   children.push(entry)
@@ -70,8 +71,8 @@ try {
   assert((await identity()).agents.every(agent => Array.isArray(agent.hosts) && agent.hosts.length === 0))
   pass('Arming before preview startup leaves both sessions scoped and without foreign claims')
   child('app-a', portless, ['run', '--name', 'app', process.execPath, 'fixture.mjs'], a)
-  child('app-b', portless, ['run', '--name', 'app', process.execPath, 'fixture.mjs'], b)
   const previewsA = await until(() => { const p = run(['previews', '--project', a]); return p.previews.length === 1 && p.previews }, 'first worktree preview')
+  child('app-b', portless, ['run', '--name', 'app', process.execPath, 'fixture.mjs'], b)
   const previewsB = await until(() => { const p = run(['previews', '--project', b]); return p.previews.length === 1 && p.previews }, 'second worktree preview')
   const urlA = previewsA[0].url, urlB = previewsB[0].url
   assert.equal(new URL(urlA).protocol, tls ? 'https:' : 'http:')
@@ -163,11 +164,83 @@ try {
   await pageA.screenshot({ path: path.join(out, 'worktree-a.png') })
   await pageB.screenshot({ path: path.join(out, 'worktree-b.png') })
   pass('Reload retains the worktree owner and visible connected toolbar')
+  async function acp(runtime, project, label) {
+    const fixture = path.join(root, 'test/fixtures/acp-agent.mjs')
+    const entry = child(label, cli, ['acp', runtime, '--', process.execPath, fixture, cli, label, project], project, 'pipe')
+    const messages = []
+    createInterface({ input: entry.processHandle.stdout }).on('line', line => messages.push(JSON.parse(line)))
+    const rpc = (id, method, params) => {
+      entry.processHandle.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+      return until(() => messages.find(message => message.id === id)?.result, `${label} ${method}`)
+    }
+    await rpc(1, 'initialize', { protocolVersion: 1, clientCapabilities: {} })
+    const { sessionId } = await rpc(2, 'session/new', { cwd: project, mcpServers: [] })
+    const sibling = await rpc(3, 'session/new', { cwd: project, mcpServers: [] })
+    await rpc(4, 'session/prompt', { sessionId, prompt: [{ type: 'text', text: 'Start sandbox' }] })
+    return { entry, sessionId, sibling: sibling.sessionId, messages }
+  }
+  const peers = [await acp('claude-code', a, 'ACP A'), await acp('codex', b, 'ACP B')]
+  for (const [page, url, label] of [[pageA, urlA, 'ACP A'], [pageB, urlB, 'ACP B']]) {
+    const host = new URL(url).host
+    await until(async () => {
+      const route = (await identity()).routes.find(route => route.host === host)
+      return route?.via === 'worktree' && route.owner.label === label && route.owner.wake === 'push'
+    }, `ACP watcher owns ${label}`)
+    await until(async () => (await page.locator('.pill .who').innerText()).includes(label), 'ACP browser label')
+  }
+
+  for (const [i, page, url] of [[0, pageA, urlA], [1, pageB, urlB]]) {
+    await page.bringToFront()
+    await page.locator('.btn-pick').click()
+    await page.locator('#target').click()
+    const comment = `ACP comment ${i}`
+    await page.locator('.composer textarea').fill(comment)
+    await page.locator('.composer .send').click()
+    await page.locator('.composer').waitFor({ state: 'hidden' })
+    const [mine, other] = [peers[i], peers[1 - i]]
+    const first = await until(async () => {
+      const pin = JSON.parse(fs.readFileSync(path.join(store, 'store.json'), 'utf8')).pins.find(p => p.text === comment)
+      return pin && mine.entry.output.includes(pin.id + '.') && pin
+    }, 'idle ACP thread woke for its comment')
+    const agent = (await identity()).agents.find(a => a.session === first.owner.session)
+    assert.equal(agent.wake, 'push')
+    process.kill(agent.pid, 'SIGTERM')
+    await until(async () => {
+      const replacement = (await identity()).agents.find(a => a.session === agent.session)
+      return replacement && replacement.pid !== agent.pid
+    }, 'launcher restarted its opted-in watcher')
+    await page.evaluate(() => {
+      document.body.insertAdjacentHTML('beforeend', `<section data-nudge-scope>
+        <span data-nudge-unit="sandbox-variant" data-nudge-unit-id="sbx:fixture/a"
+          data-nudge-unit-label="A" data-nudge-unit-selected>A</span>
+        <button id="choose-acp" data-nudge-send="round">Choose A</button>
+      </section>`)
+    })
+    await page.locator('#choose-acp').click()
+    const pins = await until(async () => {
+      const { pins: all } = JSON.parse(fs.readFileSync(path.join(store, 'store.json'), 'utf8'))
+      const current = [all.find(p => p.text === comment), all.find(p => new URL(p.url).origin === new URL(url).origin && p.intent?.id === 'round')]
+      return current.every(Boolean) && current
+    }, 'real browser comment and variant persisted')
+    for (const pin of pins) {
+      await until(() => mine.entry.output.includes(pin.id + '.'), `ACP wake for ${pin.id}`)
+      assert.equal(mine.entry.output.split(pin.id + '.').length - 1, 1)
+      assert(!other.entry.output.includes(pin.id + '.'), 'sibling did not wake')
+    }
+    const updates = () => mine.messages.filter(m => m.method === 'session/update' && m.params.sessionId === mine.sessionId).length
+    await until(() => updates() >= 3, 'ACP client update after each wake')
+    assert.equal(updates(), 3,
+      'the client observed one startup and two autonomous turns in the original thread')
+    assert(!mine.messages.some(m => m.params?.sessionId === mine.sibling), 'other ACP thread stayed idle')
+    assert(!mine.messages.some(m => String(m.id).startsWith('groundworks-nudge:')), 'only client RPC responses cross back')
+  }
+  pass('Real browser comments and declared choices wake only the original idle ACP thread in both launcher modes')
+
   report.previews = [{ url: urlA, serverPort: previewsA[0].serverPort }, { url: urlB, serverPort: previewsB[0].serverPort }]
 } catch (error) {
   if (context) for (const [index, page] of context.pages().entries()) {
     await page.screenshot({ path: path.join(out, `failure-${index}.png`) }).catch(() => {})
-    report.results.push({ diagnostic: await page.locator('.feed').innerText().catch(() => ''), composer: await page.locator('.composer').innerText().catch(() => '') })
+    report.results.push({ diagnostic: await page.locator('.feed').innerText({ timeout: 1000 }).catch(() => ''), composer: await page.locator('.composer').innerText({ timeout: 1000 }).catch(() => '') })
   }
   report.identity = await identity().catch(() => null)
   report.results.push({ verdict: 'failed', error: String(error) }); process.exitCode = 1

@@ -17,6 +17,8 @@ const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.dirname(HERE)
 const PORT = Number(process.env.NUDGE_PORT || 4700)
 const BASE = `http://127.0.0.1:${PORT}`
+const acpLaunched = Boolean(process.env.NUDGE_ACP_DIR && process.env.NUDGE_ACP_TOKEN)
+const acpBridge = async action => (await import('./acp-wake.mjs')).acpBridge(action)
 
 function parseArgs(args) {
   const options = {}
@@ -44,7 +46,7 @@ async function request(route, init = {}) {
 }
 
 async function identity(required = true) {
-  try { return await request('/.identity') }
+  try { return acpLaunched ? await acpBridge('status') : await request('/.identity') }
   catch (error) {
     if (required) die(`Nudge bridge unavailable on ${BASE}: ${error.message}`, 2)
     return null
@@ -190,6 +192,8 @@ function usage() {
   resolve <#label|nudge_id> [--wait-evidence <ms>]
   bridge
   ensure-bridge
+  acp <claude-code|codex> -- <agent command> [args...]
+  acp-arm --label <name> --project <worktree>
   store-path`)
 }
 
@@ -201,8 +205,22 @@ if (command === 'help' || command === '--help' || command === '-h') {
 } else if (command === 'bridge') {
   await import(path.join(ROOT, 'bridge', 'bridge.mjs'))
 } else if (command === 'ensure-bridge') {
-  const result = await ensureBridge({ port: PORT, store: resolveStoreDir(), bridge: path.join(ROOT, 'bridge', 'bridge.mjs') })
-  print({ state: result.state, bridge: result.identity })
+  if (acpLaunched) print(await acpBridge('ensure'))
+  else {
+    const result = await ensureBridge({ port: PORT, store: resolveStoreDir(), bridge: path.join(ROOT, 'bridge', 'bridge.mjs') })
+    print({ state: result.state, bridge: result.identity })
+  }
+} else if (command === 'acp') {
+  const [runtime, separator, executable, ...args] = rawArgs
+  if (separator !== '--') die('Separate the ACP agent command using --', 2)
+  const { proxyAcp } = await import('./acp-wake.mjs')
+  try { await proxyAcp(runtime, executable, args) }
+  catch (error) { die(error.message, 2) }
+} else if (command === 'acp-arm') {
+  if (typeof options.label !== 'string' || typeof options.project !== 'string') die('acp-arm requires --label and --project', 2)
+  const { armAcp } = await import('./acp-wake.mjs')
+  try { print(await armAcp(options)) }
+  catch (error) { die(error.message, 2) }
 } else if (command === 'watch') {
   const label = String(options.label || positionals.join(' ')).trim()
   if (!label) die('watch requires --label <name>')
@@ -217,14 +235,16 @@ if (command === 'help' || command === '--help' || command === '-h') {
   process.env.NUDGE_AGENT_RUNTIME = String(options.runtime || resolveAgentRuntime())
   process.env.NUDGE_AGENT_SURFACE = String(options.surface || resolveAgentSurface())
   process.env.NUDGE_WAKE = String(options.wake || resolveWake())
-  print({
+  const arming = {
     state: 'arming',
     agentId,
     label,
     runtime: process.env.NUDGE_AGENT_RUNTIME,
     surface: process.env.NUDGE_AGENT_SURFACE,
     wake: process.env.NUDGE_WAKE === 'push' ? 'push' : 'pull',
-  })
+  }
+  if (process.env.NUDGE_WATCH_JSON === '1') console.log(JSON.stringify(arming))
+  else print(arming)
   await import(path.join(ROOT, 'bridge', 'watch-nudges.mjs'))
 } else if (command === 'previews') {
   print(discoverPreviews({ cwd: options.project === undefined ? process.cwd() : String(options.project) }))
@@ -238,6 +258,7 @@ if (command === 'help' || command === '--help' || command === '-h') {
       appUrl: options.url === undefined ? null : String(options.url),
       runtime: options.runtime === undefined ? resolveAgentRuntime() : String(options.runtime),
       agentId: options['agent-id'] === undefined ? resolveAgentId() : String(options['agent-id']),
+      ...(acpLaunched && { fetchImpl: async () => ({ ok: true, json: () => acpBridge('status') }) }),
     }))
   } catch (error) { die(error.message, 2) }
 } else if (command === 'status' || command === 'identity') {
