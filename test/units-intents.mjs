@@ -272,6 +272,33 @@ try {
     else if (!tab?.browserSource) fail('U9: the bridge must learn the late registration')
     else pass('U9 a stalled registration is reported, retried, and delays the send instead of losing it')
   }
+  // U10: a pull order stays with its original session after a switch to push.
+  {
+    const host = `localhost:${PAGE}`
+    const pull = { label: 'Codex sandbox', session: 'units_pull', pid: 101, since: 1, wake: 'pull' }
+    const push = { label: 'Claude sandbox', session: 'units_push', pid: 102, since: 2, wake: 'push' }
+    const post = (route, body) => fetch(`${B}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const select = session => post('/agent/owner', { host, session })
+    const p10 = await ctx.newPage()
+    await p10.goto(`http://${host}/?u10`, { waitUntil: 'domcontentloaded' })
+    await post('/agent/heartbeat', pull)
+    await select(pull.session)
+    await p10.waitForFunction(() => window.__status?.agent === 'Codex sandbox')
+    const before = await p10.evaluate(() => window.__status)
+    if (before.wake !== 'pull') fail(`U10: pull recipient was advertised as ${JSON.stringify(before.wake)}`)
+    const count = readPins().length
+    await p10.click('#pick-d')
+    await p10.click('#go')
+    const pin = await nextPin(count + 1)
+    if (pin?.owner?.session !== pull.session) throw new Error('U10: the bridge did not bind the order to the pull session')
+    await post('/agent/heartbeat', push)
+    await select(push.session)
+    await p10.waitForFunction(() => window.__status?.agent === 'Claude sandbox')
+    const after = await p10.evaluate(() => window.__status)
+    const order = after.nudges.find(n => n.id === pin.id)
+    if (after.wake !== 'push' || order?.state !== 'received' || order?.agent !== pull.label) fail(`U10: switching future sends relabelled the existing order: ${JSON.stringify(order)}`)
+    else pass('U10 the page sees the wake mode of the next recipient and retains the original pull order')
+  }
 } catch (e) {
   fail(e.stack || String(e))
 } finally {

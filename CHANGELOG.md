@@ -21,6 +21,9 @@ The changelog is English throughout.
 
 ## Unreleased
 
+- Declared sends expose the recipient's wake mode to the Sandbox bar. Stored
+  orders keep their recipient and delivery state when the host changes agents.
+
 - In tabs opened before Nudge loaded, the extension action shows a reload hint
   without discarding the page or its input.
 
