@@ -237,6 +237,41 @@ try {
     else if (!byKey) fail('U8: P must bring the toolbar up with its tool')
     else pass('U8 a quiet page keeps the toolbar and toasts out of sight, sends all the same, and the icon or P show it')
   }
+
+  // ---------- U9: a slow registration delays a send, it does not lose it; the page hears which ----------
+  {
+    // A busy machine: the worker's probe of the document gets no answer in time.
+    await sw.evaluate(() => {
+      const real = chrome.tabs.sendMessage.bind(chrome.tabs)
+      globalThis.__stall = true
+      chrome.tabs.sendMessage = (id, msg, ...rest) => globalThis.__stall && msg?.type === 'nudge-document-current' ? new Promise(() => {}) : real(id, msg, ...rest)
+    })
+    const before = readPins().length
+    const p9 = await ctx.newPage()
+    await p9.goto(`http://localhost:${PAGE}/?u9`, { waitUntil: 'domcontentloaded' })
+    const status = async () => { await p9.evaluate(() => document.dispatchEvent(new CustomEvent('groundworks-nudge:status-request'))); return p9.evaluate(() => window.__status) }
+    let stalled = null
+    for (let i = 0; i < 60 && stalled?.source !== 'failed'; i++) { await sleep(100); stalled = await status() }
+    await p9.click('#pick-d')
+    await p9.click('#go')
+    await sleep(3000)
+    const meanwhile = await p9.evaluate(() => window.__events.at(-1)?.state)
+    await sw.evaluate(() => { globalThis.__stall = false })
+    let ev = null
+    for (let i = 0; i < 100 && !['sent', 'queued', 'failed'].includes(ev?.state); i++) { await sleep(100); ev = await p9.evaluate(() => window.__events.at(-1)) }
+    let after = null
+    for (let i = 0; i < 100 && after?.source !== 'ready'; i++) { await sleep(100); after = await status() }
+    const tabOf = async () => (await (await fetch(`${B}/.identity`)).json()).tabs?.find(t => t.url.includes('?u9'))
+    let tab = await tabOf()
+    for (let i = 0; i < 100 && !tab?.browserSource; i++) { await sleep(100); tab = await tabOf() }
+    if (!['sent', 'queued'].includes(ev?.state)) fail(`U9: the send must go out once registered, got ${JSON.stringify(ev)}`)
+    else if (meanwhile !== 'sending') fail(`U9: the click must wait for the registration, got ${meanwhile}`)
+    else if (stalled?.source !== 'failed') fail(`U9: an unregistered tab must say so, got ${JSON.stringify(stalled)}`)
+    else if (readPins().length !== before + 1) fail(`U9: exactly one nudge expected, got ${readPins().length - before}`)
+    else if (after?.source !== 'ready') fail(`U9: the registered tab must say so, got ${JSON.stringify(after)}`)
+    else if (!tab?.browserSource) fail('U9: the bridge must learn the late registration')
+    else pass('U9 a stalled registration is reported, retried, and delays the send instead of losing it')
+  }
 } catch (e) {
   fail(e.stack || String(e))
 } finally {
