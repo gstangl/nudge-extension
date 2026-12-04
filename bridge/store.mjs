@@ -175,9 +175,20 @@ function sanitizeRect(r) {
   for (const k of Object.keys(out)) if (!Number.isFinite(out[k])) delete out[k]
   return Object.keys(out).length ? out : null
 }
+// Part (data-nudge-parts): a thing the page draws without an element of its
+// own (a cell on a canvas grid), named by the page's id and label. The element
+// fields stay those of the host that draws it.
+function sanitizePart(p) {
+  if (!p || typeof p !== 'object') return null
+  const id = cap(p.id, 200).trim()
+  if (!id) return null
+  return { id, label: cap(p.label, 200).trim() || id, text: cap(p.text, 300).trim() }
+}
 function sanitizeTarget(t) {
   if (!t || typeof t !== 'object') return null
+  const part = sanitizePart(t.part)
   return {
+    ...(part ? { part } : {}),
     selector: cap(t.selector, 500),
     source: capOrNull(t.source, 500),
     xpath: capOrNull(t.xpath, 500),
@@ -192,6 +203,7 @@ function sanitizeTarget(t) {
 function sanitizeTargets(targets) {
   if (!Array.isArray(targets) || targets.length < 2) return null
   return targets.slice(0, 12).map(t => ({
+    ...(sanitizePart(t?.part) ? { part: sanitizePart(t.part) } : {}),
     selector: cap(t?.selector, 500),
     source: t?.source ? cap(t.source, 500) : null,
     xpath: t?.xpath ? cap(t.xpath, 500) : null,
@@ -255,6 +267,7 @@ export function setSelection(payload) {
     at: new Date().toISOString(),
     url, title: cap(payload.title, 300),
     selector: cap(payload.target?.selector || payload.selector, 500),
+    ...(sanitizePart(payload.target?.part || payload.part) ? { part: sanitizePart(payload.target?.part || payload.part) } : {}),
     source: capOrNull(payload.target?.source || payload.source, 500),
     xpath: capOrNull(payload.target?.xpath || payload.xpath, 500),
     innerText: cap(payload.target?.innerText || payload.innerText, 300),
@@ -593,12 +606,13 @@ export function pinForClient(p) {
       selector: p.target?.selector, rect: p.target?.rect,
       innerText: (p.target?.innerText || '').slice(0, 80) || undefined, // speaking queue label
     },
-    targets: p.targets?.map(t => ({ selector: t.selector })) || undefined, // one dot per element
+    targets: p.targets?.map(t => ({ selector: t.selector, ...(t.part ? { part: t.part } : {}) })) || undefined, // one dot per element
     units: p.units || undefined, intent: p.intent || undefined, // speaking queue label
   }
 }
 
 // ---------- inbox mirror (file fallback for MCP-less agent sessions) ----------
+const partLine = (p) => `\`${p.id}\` — ${p.label}${p.text && p.text !== p.label ? ` ("${p.text.slice(0, 80)}")` : ''}`
 function writeInboxMirror(pin) {
   fs.mkdirSync(INBOX_DIR, { recursive: true })
   const src = pin.target?.source ? `\n- source: \`${pin.target.source}\`` : ''
@@ -609,8 +623,9 @@ function writeInboxMirror(pin) {
   const afterProvenance = pin.afterBrowserSource ? `\n- after provenance: \`${JSON.stringify(pin.afterBrowserSource)}\`` : ''
   const con = pin.console?.length ? `\n\n## Console\n\`\`\`\n${pin.console.join('\n')}\n\`\`\`\n` : ''
   const many = pin.targets?.length
-    ? `\n\n## Elements (${pin.targets.length})\n${pin.targets.map((t, i) => `${i + 1}. \`${t.selector}\`${t.source ? ` — \`${t.source}\`` : ''}`).join('\n')}\n`
+    ? `\n\n## Elements (${pin.targets.length})\n${pin.targets.map((t, i) => `${i + 1}. ${t.part ? `${partLine(t.part)} in ` : ''}\`${t.selector}\`${t.source ? ` — \`${t.source}\`` : ''}`).join('\n')}\n`
     : ''
+  const part = pin.target?.part ? `\n- part: ${partLine(pin.target.part)}` : ''
   const unitLine = (u) => `\`${u.id}\` — ${u.label} (${u.kind})`
   const intentPart = pin.intent ? `\n\n## Intent\n\n\`${pin.intent.id}\` — ${pin.intent.label}\n` : ''
   const unitsPart = pin.units?.length ? `\n## Units (${pin.units.length})\n${pin.units.map((u, i) => `${i + 1}. ${unitLine(u)}`).join('\n')}\n` : ''
@@ -624,5 +639,5 @@ function writeInboxMirror(pin) {
   fs.writeFileSync(path.join(INBOX_DIR, `${pin.id}.md`),
     // heading carries BOTH: the id (this file's name, what commits cite) and the
     // label the user saw on the pill — so "Nudge 47" is greppable back to nudge_1047
-    `# ${pin.id} (#${labelOf(pin.id)}) - ${pin.status}\n\n> ${quote}\n${amends}\n- url: ${pin.url}\n- selector: \`${pin.target?.selector || '-'}\`${src}${who}${owns}${provenance}${afterProvenance}\n- created: ${pin.createdAt}\n${pin.screenshot ? `\n![screenshot](../${pin.screenshot})\n` : ''}${intentPart}${unitsPart}${contextPart}${unitsPart ? '' : many}${con}${after}`)
+    `# ${pin.id} (#${labelOf(pin.id)}) - ${pin.status}\n\n> ${quote}\n${amends}\n- url: ${pin.url}\n- selector: \`${pin.target?.selector || '-'}\`${part}${src}${who}${owns}${provenance}${afterProvenance}\n- created: ${pin.createdAt}\n${pin.screenshot ? `\n![screenshot](../${pin.screenshot})\n` : ''}${intentPart}${unitsPart}${contextPart}${unitsPart ? '' : many}${con}${after}`)
 }

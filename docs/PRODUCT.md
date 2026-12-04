@@ -62,6 +62,10 @@ is everything. Nudge names that job; "Pin" named the mechanism.
    `data-nudge-send`), and Nudge carries the choice with its intent to the
    agent, without tools of its own. Nudge gives units and intents no meaning;
    the owning project does (2026-11-18).
+   A page that draws its things on a canvas (a grid, a chart) can **name its
+   parts**: it marks the drawing element `data-nudge-parts` and answers
+   Nudge's point request with the part's id, label and place, so Pick marks
+   one cell instead of the whole canvas (2026-12-04).
 
 ## Core: the connection must be reliable — and visibly so
 

@@ -449,11 +449,58 @@
   const elAt = (x, y) => document.elementsFromPoint(x, y).find(n => n !== host && !host.contains(n) && n.nodeType === 1)
   const shortLabel = (n) => n.tagName.toLowerCase() + (n.id ? '#' + n.id : (n.classList[0] ? '.' + n.classList[0] : ''))
 
+  // ---------- parts: what a page draws without elements ----------
+  // A canvas grid or chart has no node per cell, so a pick would only ever hit
+  // the whole canvas. A generic DOM contract, not an adapter: the page marks the
+  // element that draws them with `data-nudge-parts` and answers, synchronously,
+  // `groundworks-nudge:part-request` (detail: JSON `{x, y}` in viewport pixels,
+  // or `{id}` for where a known part is now) by dispatching
+  // `groundworks-nudge:part` on the same element (detail: JSON
+  // `{id, label, text?, rect: {left, top, width, height}}`, or nothing). The id
+  // is the page's own stable address (a cell `B15`); Nudge gives it no meaning.
+  const PART_HOST = '[data-nudge-parts]'
+  const partHost = (n) => n?.closest?.(PART_HOST) || null
+  function cleanPart(a) {
+    if (!a || typeof a !== 'object') return null
+    const id = String(a.id ?? '').trim().slice(0, 200)
+    const r = a.rect
+    if (!id || !r || ![r.left, r.top, r.width, r.height].every(Number.isFinite) || r.width <= 0 || r.height <= 0) return null
+    const one = (v, max) => String(v ?? '').trim().replace(/\s+/g, ' ').slice(0, max)
+    return { id, label: one(a.label, 200) || id, text: one(a.text, 300),
+      rect: { left: r.left, top: r.top, width: r.width, height: r.height, right: r.left + r.width, bottom: r.top + r.height } }
+  }
+  function askPart(hostEl, query) {
+    let answer = null
+    const take = (e) => { try { answer = typeof e.detail === 'string' ? JSON.parse(e.detail) : null } catch { answer = null } }
+    hostEl.addEventListener('groundworks-nudge:part', take)
+    try { hostEl.dispatchEvent(new CustomEvent('groundworks-nudge:part-request', { bubbles: true, detail: JSON.stringify(query) })) } catch { /* page listener threw */ }
+    hostEl.removeEventListener('groundworks-nudge:part', take)
+    return cleanPart(answer)
+  }
+  // the part under a point, when the node there draws parts; null otherwise
+  function partAt(node, x, y) {
+    const h = partHost(node)
+    const part = h ? askPart(h, { x, y }) : null
+    return part ? { host: h, part } : null
+  }
+  const partInfo = (part) => part ? { id: part.id, label: part.label, text: part.text } : null
+  // the live rectangle of a mark: its element, or the part's current place (a
+  // grid scrolls inside its canvas); the pick-time rect when nothing answers
+  function markRect(t) {
+    if (!t.el) return t.rect
+    if (!t.part) return t.el.getBoundingClientRect()
+    return askPart(t.el, { id: t.part.id })?.rect || t.rect
+  }
+  // a part's context is its host's, named by the part: what the agent reads first
+  const withPart = (ctx, part) => part ? { ...ctx, part: partInfo(part), innerText: part.text || part.label } : ctx
+
   // ---------- element picking ----------
   function onMove(e) {
     if (mode !== 'picking' || inOverlay(e)) { if (mode === 'picking') hl.classList.remove('on'); return }
     const t = e.target
     if (!(t instanceof Element)) return
+    const hit = partAt(t, e.clientX, e.clientY)
+    if (hit) { highlight(hit.part.rect, hit.part.label); return }
     // hover chip = cheap label only; the unique finder selector is computed on click
     highlight(t.getBoundingClientRect(), sourceHint(t) || fastPath(t))
   }
@@ -472,7 +519,7 @@
   // only while composing (fire-and-forget: nothing survives the send/Esc).
   // `el`/`outline` are null for an entry restored after a page reload until its
   // element is found again (see relocate) — `frozen` always holds the context.
-  let multi = [] // [{ el, selector, source, frozen, outline }]
+  let multi = [] // [{ el, part?, rect?, selector, source, frozen, outline }]
   function multiOutlineFor(el) {
     const o = document.createElement('div')
     o.className = 'hl-multi'
@@ -482,7 +529,7 @@
   function repositionMulti() {
     for (const m of multi) {
       if (!m.el || !m.outline) continue // restored but not relocated yet
-      const r = m.el.getBoundingClientRect()
+      const r = markRect(m)
       Object.assign(m.outline.style, { left: r.left + 'px', top: r.top + 'px', width: r.width + 'px', height: r.height + 'px' })
     }
   }
@@ -493,19 +540,20 @@
     removeEventListener('resize', repositionMulti)
   }
   function trackMulti() { addEventListener('scroll', repositionMulti, true); addEventListener('resize', repositionMulti) }
-  function addToMulti(el) {
-    const i = multi.findIndex(m => m.el === el)
+  function addToMulti(el, part = null) {
+    const i = multi.findIndex(m => m.el === el && (m.part?.id || null) === (part?.id || null))
     if (i >= 0) { multi[i].outline?.remove(); multi.splice(i, 1) } // shift on selected = toggle off
     else {
       if (multi.length === 0) trackMulti()
       const selector = cssPath(el), source = sourceHint(el)
-      multi.push({ el, selector, source, frozen: elementContext(el, selector, source), outline: multiOutlineFor(el) })
+      multi.push({ el, part: partInfo(part), rect: part?.rect || el.getBoundingClientRect(), selector, source,
+        frozen: withPart(elementContext(el, selector, source), part), outline: multiOutlineFor(el) })
     }
     repositionMulti()
   }
   function multiMeta() {
     composer.querySelector('.meta').textContent =
-      `${multi.length} element${multi.length === 1 ? '' : 's'} · ` + multi.map(m => m.selector).join(' · ').slice(0, 90)
+      `${multi.length} element${multi.length === 1 ? '' : 's'} · ` + multi.map(m => m.part?.label || m.selector).join(' · ').slice(0, 90)
     layersRow.style.display = 'none' // layer chips are a single-pick affordance
   }
 
@@ -553,14 +601,15 @@
       // code with the documented behaviour)
       // Seed the set with what is ALREADY marked, so the first Shift+click ADDS
       // to the single pick instead of starting over from nothing.
-      if (!multi.length && picked?.el && !picked.stroke) addToMulti(picked.el)
-      addToMulti(t)
+      if (!multi.length && picked?.el && !picked.stroke) addToMulti(picked.el, picked.part && { ...picked.part, rect: picked.rect })
+      const hit = partAt(t, e.clientX, e.clientY)
+      if (hit) addToMulti(hit.host, hit.part); else addToMulti(t)
       if (!multi.length) { setMode('idle'); return } // toggled the last one away
       // lead = the first entry with a LIVE element; after a reload-restore the
       // head of the set can be an element the app never rendered again — keep the
       // restored mark as the anchor then instead of dereferencing a null.
       const lead = multi.find(m => m.el)
-      if (lead) picked = { el: lead.el, rect: lead.el.getBoundingClientRect(), selector: lead.selector, source: lead.source, frozen: lead.frozen, generation: crypto.randomUUID().replaceAll('-', '') }
+      if (lead) picked = { el: lead.el, part: lead.part, rect: markRect(lead), selector: lead.selector, source: lead.source, frozen: lead.frozen, generation: crypto.randomUUID().replaceAll('-', '') }
       postSelection(null, { keepShot: false })
       if (composer.style.display !== 'block') openComposer(picked.rect)
       multiMeta()
@@ -572,24 +621,30 @@
       return
     }
     clearMulti() // plain click resets any active multi-selection to a single pick
+    // a part drawn on a canvas: the mark is the part, its host the element
+    const hit = partAt(t, e.clientX, e.clientY)
+    const node = hit ? hit.host : t
     // single pick: ancestor chain for the layer chips
-    const chain = [t]
-    let cur = t.parentElement
+    const chain = [node]
+    let cur = node.parentElement
     while (cur && cur !== document.body && chain.length < 5) { chain.push(cur); cur = cur.parentElement }
-    retarget(t, chain)
+    retarget(node, chain, hit?.part || null)
     postSelection(null, { keepShot: false }) // drops any stale screenshot for this mark
     openComposer(picked.rect)
   }
-  function retarget(node, chain) {
+  function retarget(node, chain, part = null) {
     const fromChip = !!picked && !chain
     const selector = cssPath(node), source = sourceHint(node)
     picked = {
       generation: fromChip ? picked.generation : crypto.randomUUID().replaceAll('-', ''),
       el: node, chain: chain || picked?.chain,
-      rect: node.getBoundingClientRect(), selector, source,
+      // the part picked first stays on offer as a chip after a switch to an ancestor
+      chainPart: chain ? partInfo(part) : picked?.chainPart || null,
+      part: partInfo(part),
+      rect: part?.rect || node.getBoundingClientRect(), selector, source,
       // context FROZEN at pick time: the mark survives a page reload even when
       // the element behind it does not (see the reload-resilience section)
-      frozen: elementContext(node, selector, source),
+      frozen: withPart(elementContext(node, selector, source), part),
     }
     highlight(picked.rect)
     renderMeta()
@@ -615,7 +670,7 @@
   // context of a mark: LIVE when the element is on the page, otherwise the copy
   // frozen at pick time (a reload can take the element with it — the nudge keeps
   // everything the agent needs either way)
-  const contextOf = (t) => (t.el ? elementContext(t.el, t.selector, t.source) : (t.frozen || { selector: t.selector, source: t.source }))
+  const contextOf = (t) => (t.el ? withPart(elementContext(t.el, t.selector, t.source), t.part) : (t.frozen || { selector: t.selector, source: t.source }))
   const multiTargets = () => multi.length > 1 ? multi.map(contextOf) : undefined
 
   let selectionTail = Promise.resolve()
@@ -646,13 +701,21 @@
     }).catch(() => { /* bridge down — icon shows it */ })
   }
   function renderLayerChips() {
-    if (!picked?.chain || picked.chain.length < 2) { layersRow.style.display = 'none'; return }
+    if (!picked?.chain || picked.chain.length + (picked.chainPart ? 1 : 0) < 2) { layersRow.style.display = 'none'; return }
     layersRow.style.display = 'flex'
     layersRow.innerHTML = ''
+    const host = picked.chain[0], part = picked.chainPart
+    if (part) {
+      const b = document.createElement('button')
+      b.textContent = part.id
+      b.classList.toggle('active', picked.el === host && picked.part?.id === part.id)
+      b.addEventListener('click', () => { const live = askPart(host, { id: part.id }); if (live) retarget(host, null, live) })
+      layersRow.appendChild(b)
+    }
     for (const node of picked.chain) {
       const b = document.createElement('button')
       b.textContent = shortLabel(node)
-      b.classList.toggle('active', node === picked.el)
+      b.classList.toggle('active', node === picked.el && !picked.part)
       b.addEventListener('click', () => retarget(node))
       layersRow.appendChild(b)
     }
@@ -732,7 +795,7 @@
     const m = composer.querySelector('.meta')
     const lost = !!picked && !picked.el && !picked.stroke
     const tag = picked?.stroke ? 'Region · ' : lost ? (relocating ? 'finding element · ' : 'element gone · ') : ''
-    m.textContent = tag + (picked?.source || picked?.selector || '')
+    m.textContent = tag + (picked?.part ? picked.part.label + ' · ' : '') + (picked?.source || picked?.selector || '')
     m.classList.toggle('lost', lost && !relocating)
   }
   // place BESIDE the mark, tip pointing back at it (right side preferred)
@@ -861,7 +924,7 @@
           return
         }
       }
-      const rect = picked.el.getBoundingClientRect()
+      const rect = markRect(picked)
       picked.rect = rect
       if (multi.length < 2 && rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth)
         highlight(rect, undefined, true)
@@ -991,7 +1054,7 @@
           if (caretWas) focusWas.setSelectionRange(caretWas[0], caretWas[1])
         } catch { /* element went away mid-capture */ }
       }
-      if (mode === 'composing' && picked && !picked.stroke) highlight(picked.el?.getBoundingClientRect() || picked.rect)
+      if (mode === 'composing' && picked && !picked.stroke) highlight(picked.el ? markRect(picked) : picked.rect)
     }
     const token = `cap_${documentToken}_${++captureSeq}`
     const onGrabbed = (msg) => { if (msg?.type === 'nudge-grabbed' && msg.token === token) { grabbedClean = !restored; restore() } }
@@ -1156,8 +1219,8 @@
       // re-render nodes, leaving the picked element detached (rect = 0/0/0/0);
       // a mark restored after a page reload may have no element at all.
       // Fallback chain: live element -> re-resolved selector -> pick-time rect.
-      r = target.el ? target.el.getBoundingClientRect() : target.rect
-      if (r.width < 2 && r.height < 2) {
+      r = target.el ? markRect(target) : target.rect
+      if (r.width < 2 && r.height < 2 && !target.part) {
         try {
           const fresh = document.querySelector(target.selector)
           if (fresh) { target.el = fresh; r = fresh.getBoundingClientRect() }
@@ -2252,7 +2315,7 @@
       ctx: picked.frozen || contextOf(picked),
       stroke: picked.stroke || null,
       regionAnchor: picked.stroke ? picked.regionAnchor : null,
-      multi: multi.map(m => ({ ctx: m.frozen || contextOf(m) })),
+      multi: multi.map(m => ({ ctx: m.frozen || contextOf(m), rect: m.part ? m.rect : undefined })),
       retryRef: pendingSubmission?.target === picked && pendingSubmission.durable && pendingSubmission.payload.text === ta.value.trim()
         ? pendingSubmission.ref : pendingRestore?.target === picked ? pendingRestore.ref : null,
     } : null
@@ -2293,6 +2356,7 @@
     if (tag && n.tagName.toLowerCase() !== tag) return false
     const id = idOfCtx(ctx)
     if (id || n.id) return id === n.id // an id is an identity claim on both sides
+    if (ctx.part) return true // the frozen text is the part's, not its host's
     const was = (ctx.innerText || '').trim()
     return !was || was.slice(0, 60) === textOf(n).slice(0, 60)
   }
@@ -2315,10 +2379,11 @@
     try { stillTrue = document.querySelector(picked.selector) === n } catch { /* invalid selector */ }
     if (!stillTrue) picked.selector = cssPath(n)
     picked.source = sourceHint(n) || picked.source
-    if (!picked.stroke) picked.rect = n.getBoundingClientRect()
+    if (!picked.stroke) picked.rect = markRect(picked)
     else { followRegion(); placeComposer(picked.rect) }
-    picked.frozen = elementContext(n, picked.selector, picked.source) // refreeze for the NEXT reload
+    picked.frozen = withPart(elementContext(n, picked.selector, picked.source), picked.part) // refreeze for the NEXT reload
     if (!picked.stroke) {
+      picked.chainPart = picked.part
       const chain = [n]
       let cur = n.parentElement
       while (cur && cur !== document.body && chain.length < 5) { chain.push(cur); cur = cur.parentElement }
@@ -2333,7 +2398,7 @@
   function attachMulti(m, n) {
     m.el = n
     try { if (document.querySelector(m.selector) !== n) m.selector = cssPath(n) } catch { m.selector = cssPath(n) }
-    m.frozen = elementContext(n, m.selector, m.source)
+    m.frozen = withPart(elementContext(n, m.selector, m.source), m.part)
     if (!m.outline) m.outline = multiOutlineFor(n)
     repositionMulti()
     if (multi.length > 1) multiMeta()
@@ -2370,10 +2435,10 @@
     draw.appendChild(strokePath)
   }
   function restoreComposer(c) {
-    picked = { el: null, rect: c.rect, selector: c.ctx?.selector, source: c.ctx?.source, frozen: c.ctx, stroke: c.stroke || null, regionAnchor: c.regionAnchor || null, generation: crypto.randomUUID().replaceAll('-', '') }
+    picked = { el: null, rect: c.rect, selector: c.ctx?.selector, source: c.ctx?.source, part: c.ctx?.part || null, frozen: c.ctx, stroke: c.stroke || null, regionAnchor: c.regionAnchor || null, generation: crypto.randomUUID().replaceAll('-', '') }
     if (Number.isFinite(c.position?.x) && Number.isFinite(c.position?.y))
       picked.composerPosition = { x: c.position.x, y: c.position.y }
-    multi = (c.multi || []).map(m => ({ el: null, selector: m.ctx?.selector, source: m.ctx?.source, frozen: m.ctx, outline: null }))
+    multi = (c.multi || []).map(m => ({ el: null, part: m.ctx?.part || null, rect: m.rect || null, selector: m.ctx?.selector, source: m.ctx?.source, frozen: m.ctx, outline: null }))
     if (multi.length) trackMulti()
     mode = 'composing'
     document.documentElement.style.cursor = ''

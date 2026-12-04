@@ -21,6 +21,18 @@ The changelog is English throughout.
 
 ## Unreleased
 
+- Canvas parts (extension `1.0.0-beta.8`, bridge 0.23.0): a page that draws
+  things without elements of their own (a grid or chart on a canvas) marks the
+  drawing element with `data-nudge-parts` and answers
+  `groundworks-nudge:part-request` (JSON `{x, y}` or `{id}`) with
+  `groundworks-nudge:part` (JSON `{id, label, text?, rect}`). Pick then
+  highlights and marks the part instead of the whole canvas; Shift collects
+  several, the layer chips offer the part and its ancestors, and a mark follows
+  the part when the canvas scrolls inside itself. Nudges and the current
+  selection carry `target.part` (`id`, `label`, `text`) beside the host's
+  element context; the inbox file and the agent context name it. A point the
+  page names no part for marks the element as before.
+
 - Declared sends expose the recipient's wake mode to the Sandbox bar. Stored
   orders keep their recipient and delivery state when the host changes agents.
 

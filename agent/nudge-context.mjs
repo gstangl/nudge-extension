@@ -91,15 +91,17 @@ const labelOf = (id) => {
 const lines = [`[Nudge] ${status}`]
 // page-declared units (data-nudge-unit) and the chosen intent, one phrase:
 // "intent round (New round) on BR · Quellenregal [sbx:rechenkern/br]"
+// a part the page draws without an element (data-nudge-parts): "B15 · Heat load [B15] in <selector>"
+const markOf = (t) => t?.part ? `${t.part.label} [${t.part.id}] in ${t.selector || '?'}` : t?.selector
 const unitPhrase = (p) => p.units?.length ? p.units.map(u => `${u.label} [${u.id}]`).join(' + ').slice(0, 200) : null
 const intentPhrase = (p) => p.intent ? `intent ${p.intent.id} (${p.intent.label}) on ${unitPhrase(p)}` : null
 if (age <= 15 && (useSel ? selection : newestPin)) {
   // multi-selection (Shift+click): several elements are ONE mark
   const multiLine = (targets) => targets?.length
-    ? `  ${targets.length} elements: ${targets.map(t => t.selector).join(' · ').slice(0, 160)}` : null
+    ? `  ${targets.length} elements: ${targets.map(markOf).join(' · ').slice(0, 160)}` : null
   if (useSel) {
     lines.push(
-      `CURRENT MARK (selection, ${age} min ago): ${selection.targets?.length ? `${selection.targets.length} elements` : selection.selector || '?'}${selection.source ? ` (${selection.source})` : ''}`,
+      `CURRENT MARK (selection, ${age} min ago): ${selection.targets?.length ? `${selection.targets.length} elements` : markOf(selection) || '?'}${selection.source ? ` (${selection.source})` : ''}`,
       ...(multiLine(selection.targets) ? [multiLine(selection.targets)] : []),
       `  Page: ${routeOf(selection.url)}${selection.innerText ? ` · Text: "${selection.innerText.slice(0, 80)}"` : ''}${selection.screenshot ? ` · Screenshot: ${path.join(PIN_DIR, 'shots', 'selection.png')}` : ''}`,
       `When the user says "this"/"this spot", they mean THIS mark. Details: ${path.join(PIN_DIR, 'selection.json')}`,
@@ -109,7 +111,7 @@ if (age <= 15 && (useSel ? selection : newestPin)) {
     const text = intentPhrase(newestPin) ? `${intentPhrase(newestPin)}${said ? ` · ${said}` : ''}` : said || '[mark only]'
     lines.push(
       `CURRENT MARK (${newestPin.id}, pill #${labelOf(newestPin.id)}, ${age} min ago): ${text}`,
-      `  Element: ${unitPhrase(newestPin) || (newestPin.targets?.length ? `${newestPin.targets.length} elements (${newestPin.targets.map(t => t.selector).join(' · ').slice(0, 120)})` : newestPin.target?.selector || '?')} · ${routeOf(newestPin.url)}${newestPin.status === 'resolved' ? ' · already answered' : ''}`,
+      `  Element: ${unitPhrase(newestPin) || (newestPin.targets?.length ? `${newestPin.targets.length} elements (${newestPin.targets.map(markOf).join(' · ').slice(0, 120)})` : markOf(newestPin.target) || '?')} · ${routeOf(newestPin.url)}${newestPin.status === 'resolved' ? ' · already answered' : ''}`,
       `When the user says "this"/"this spot", they mean THIS mark. Screenshot: ${path.join(PIN_DIR, 'shots', `${newestPin.id}.png`)}`,
     )
   }
@@ -202,8 +204,8 @@ for (const p of refPins) {
   const said = p.text ? `"${p.text.slice(0, 200)}"` : null
   const text = intentPhrase(p) ? `${intentPhrase(p)}${said ? ` · ${said}` : ''}` : said || '[mark only — THIS prompt is the work order]'
   const els = unitPhrase(p) || (p.targets?.length
-    ? `${p.targets.length} elements: ${p.targets.map(t => t.selector).join(' · ').slice(0, 160)}`
-    : (p.target?.selector || '?'))
+    ? `${p.targets.length} elements: ${p.targets.map(markOf).join(' · ').slice(0, 160)}`
+    : (markOf(p.target) || '?'))
   const extra = [
     p.owner?.label ? `Agent: ${p.owner.label}` : null,
     p.amendments?.length ? `${p.amendments.length} amendment(s)` : null,
