@@ -86,6 +86,9 @@ same roster.
 ## Preview binding and connection proof
 
 Run `groundworks-nudge previews --project "$PWD"` in the worktree being edited.
+`--project` is the worktree that serves the preview, not where the session
+started: for a Groundworks task, pass the task's worktree from
+`groundworks change status --task <id>`, also to `watch`.
 Portless discovery verifies the serving process's directory against this Git
 worktree, including app subdirectories. The project-scoped watcher refreshes
 these host claims on each heartbeat, so previews started after arming are bound

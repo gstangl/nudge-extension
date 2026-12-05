@@ -145,8 +145,8 @@ if (!MY_SESSION) {
   process.exit(1)
 }
 const LABEL = process.env.NUDGE_AGENT_LABEL
-function gitBranch() {
-  try { return execSync('git branch --show-current', { cwd: process.cwd(), stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || null } catch { return null }
+function gitBranch(cwd) {
+  try { return execSync('git branch --show-current', { cwd, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim() || null } catch { return null }
 }
 function firstMessage() {
   try {
@@ -180,8 +180,11 @@ const SURFACE = resolveAgentSurface()
 const IDENTITY = {
   label: LABEL, pid: process.pid, since: SINCE,
   session: MY_SESSION,
-  project: path.basename(process.cwd()),
-  branch: gitBranch(),
+  // A project-scoped watcher names the worktree it serves, not the directory
+  // the session happened to start in (a session in the main checkout can
+  // watch a task worktree; the toolbar must not say "main" for it).
+  project: path.basename(scopedProject || process.cwd()),
+  branch: gitBranch(scopedProject || process.cwd()),
   host: SURFACE,
   runtime: RUNTIME,
   surface: SURFACE,

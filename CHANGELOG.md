@@ -21,6 +21,13 @@ The changelog is English throughout.
 
 ## Unreleased
 
+- A project-scoped watcher (`watch --project <worktree>`) names the worktree and
+  branch it serves in the toolbar's session list, not the directory its session
+  started in. A session in the main checkout that watches a task worktree no
+  longer shows as `@ main` (extension `1.0.0-beta.9`, bridge 0.23.1; the
+  bridge server is unchanged). The Skill says that `--project` is the worktree
+  that serves the preview, for a Groundworks task its task worktree.
+
 - Canvas parts (extension `1.0.0-beta.8`, bridge 0.23.0): a page that draws
   things without elements of their own (a grid or chart on a canvas) marks the
   drawing element with `data-nudge-parts` and answers
