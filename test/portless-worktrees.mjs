@@ -96,6 +96,13 @@ try {
   assert.notEqual(previewsA[0].serverPort, previewsB[0].serverPort)
   await until(async () => { const agents = (await identity()).agents; return agents.find(a => a.session === 'worktree-a')?.hosts.includes(new URL(urlA).host) && agents.find(a => a.session === 'worktree-b')?.hosts.includes(new URL(urlB).host) }, 'automatic host claims after startup')
   pass('New real worktree URLs share the proxy port and retain distinct internal server ports and owners')
+  const fromMain = child('main-cwd-watch-a', cli, ['watch', '--label', 'From main', '--agent-id', 'main-cwd-a', '--project', a, '--wake', 'pull'], repo)
+  const scoped = await until(async () => (await identity()).agents.find(agent => agent.session === 'main-cwd-a' && agent.hosts?.includes(new URL(urlA).host)), 'watcher started in the main checkout')
+  assert.equal(scoped.project, 'task-a')
+  assert.equal(scoped.branch, 'task-a')
+  const fromMainEnded = once(fromMain.processHandle, 'exit')
+  fromMain.processHandle.kill('SIGTERM'); await fromMainEnded
+  pass('A watcher started in the main checkout names the worktree and branch it serves')
   const legacy = child('legacy-watch-a', cli, ['watch', '--label', 'Legacy Worktree A', '--agent-id', 'legacy-a', '--wake', 'pull'], a)
   await until(async () => (await identity()).agents.find(agent => agent.session === 'legacy-a')?.hosts?.includes(new URL(urlA).host), 'older watcher process-backed binding')
   pass('An older opted-in watcher binds through its verified process cwd without replacing its wake channel')
