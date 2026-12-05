@@ -173,6 +173,14 @@ separate installation gate, not proven by dragging this in-page toolbar.
   a late-hydrating element is found again, and a mark whose element is gone keeps
   its frozen context instead of silently re-anchoring. Run after any change to the
   session snapshot, the pick context or the composer lifecycle.
+- `node test/canvas-parts.mjs` — **Suite V (Canvas parts)**, side port 4784,
+  page server 5199: a grid drawn on one canvas that scrolls its rows inside
+  itself, its host marked `data-nudge-parts`. Hovering a cell highlights the
+  cell, a click marks it and the nudge carries the part's id, label and text
+  with the host's selector; after an internal scroll the nudge names where the
+  cell is now; Shift collects several cells; a point without a part marks the
+  element; only the declaring element is asked; the inbox file names the part.
+  Run after any change to picking, the mark's context or the part contract.
 - `node test/units-intents.mjs` — **Suite U (Declared send)**, side port 4796,
   page server 5197: a variant-bar fixture with re-rendered rounds, presses
   shielded at window capture and clicks stopped at the bar. A trusted click on

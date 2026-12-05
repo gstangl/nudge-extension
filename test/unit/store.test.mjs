@@ -158,6 +158,18 @@ describe('store.mjs — nudge lifecycle', () => {
     expect(store.addPin({ text: 'c', url: 'https://x/' }, null).id).toBe('nudge_3')
   })
 
+  it('keeps a page-named part beside its host element and drops a malformed one', () => {
+    const part = { id: 'B15', label: 'B15 · Heizleistung', text: '85', extra: 'dropped' }
+    const pin = store.addPin({ text: 'check', url: 'https://x/', target: { selector: '#grid', part },
+      targets: [{ selector: '#grid', part: { id: 'A1', label: 'A1' } }, { selector: '#grid', part: { id: '' } }] }, null)
+    expect(pin.target.part).toEqual({ id: 'B15', label: 'B15 · Heizleistung', text: '85' })
+    expect(pin.target.selector).toBe('#grid')
+    expect(pin.targets[0].part).toEqual({ id: 'A1', label: 'A1', text: '' })
+    expect(pin.targets[1]).not.toHaveProperty('part')
+    expect(store.addPin({ text: 'plain', url: 'https://x/', target: { selector: '#a', part: 'B15' } }, null).target).not.toHaveProperty('part')
+    expect(fs.readFileSync(path.join(STORE, 'inbox', `${pin.id}.md`), 'utf8')).toContain('- part: `B15` — B15 · Heizleistung ("85")')
+  })
+
   it('caps oversized client fields', () => {
     const pin = store.addPin({ text: 'x'.repeat(5000), url: 'u'.repeat(3000), author: 'a'.repeat(200) }, null)
     expect(pin.text).toHaveLength(4000)
