@@ -356,3 +356,29 @@ describe('store.mjs — display label vs id', () => {
     expect(md.split('\n')[0]).toBe(`# ${pin.id} (#${store.labelOf(pin.id)}) - open`)
   })
 })
+
+describe('store.mjs — pickup (the agent read an open nudge)', () => {
+  it('records the first read by the owning session and keeps it', () => {
+    const pin = store.addPin({ text: 'develop AN further' }, { label: 'Feedback', session: 's1' })
+    expect(store.pinForClient(pin).pickedUpAt).toBeNull()
+    const first = store.markPickedUp(pin.id, 's1')
+    expect(first.changed).toBe(true)
+    expect(Date.parse(first.pin.pickedUpAt)).toBeGreaterThan(0)
+    const again = store.markPickedUp(pin.id, 's1')
+    expect(again.changed).toBe(false)
+    expect(again.pin.pickedUpAt).toBe(first.pin.pickedUpAt)
+    expect(store.pinForClient(store.getPin(pin.id)).pickedUpAt).toBe(first.pin.pickedUpAt)
+  })
+  it('refuses another session, a resolved nudge and an unknown id', () => {
+    const owned = store.addPin({ text: 'owned' }, { label: 'A', session: 's1' })
+    expect(store.markPickedUp(owned.id, 's2').error).toBe('not_owner')
+    expect(store.getPin(owned.id).pickedUpAt).toBeUndefined()
+    store.resolvePin(owned.id, null)
+    expect(store.markPickedUp(owned.id, 's1').error).toBe('resolved')
+    expect(store.markPickedUp('nudge_999999', 's1').error).toBe('not_found')
+  })
+  it('lets any reader pick up an ownerless nudge', () => {
+    const orphan = store.addPin({ text: 'offline arrival' }, null)
+    expect(store.markPickedUp(orphan.id, '').changed).toBe(true)
+  })
+})

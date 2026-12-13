@@ -410,6 +410,24 @@ export function resolvePin(id, ownerFallback) {
   return pin
 }
 
+// Pickup (2026-12-13): the agent read this open nudge (`show`, or `context` on
+// its next prompt). Until now a page could not tell a nudge merely sent to a
+// live agent apart from one the agent had read: both said working. Set once, by the session
+// that owns the nudge (an ownerless nudge by whoever reads it); additive field,
+// so pages and stores that predate it keep their meaning.
+export function markPickedUp(id, session) {
+  const pin = getPin(id)
+  if (!pin) return { error: 'not_found' }
+  if (pin.status !== 'open') return { error: 'resolved' }
+  const by = cap(session, 128)
+  if (pin.owner?.session && pin.owner.session !== by) return { error: 'not_owner' }
+  if (pin.pickedUpAt) return { pin, changed: false }
+  pin.pickedUpAt = new Date().toISOString()
+  persist()
+  emit('picked-up', pin)
+  return { pin, changed: true }
+}
+
 // Append a follow-up to an OPEN nudge (the user: "the prompt is already sent,
 // I want to add something to the same nudge"). Append-only: the original text
 // is immutable (provenance); follow-ups accrue in `amendments`. Re-wakes the
@@ -596,6 +614,7 @@ export function pinForClient(p) {
   return {
     // label = the short number on the pill; id stays the identity behind it
     id: p.id, label: labelOf(p.id), status: p.status, author: p.author, owner: p.owner || null, text: p.text, url: p.url, createdAt: p.createdAt, resolvedAt: p.resolvedAt,
+    pickedUpAt: p.pickedUpAt || null, // the agent read it; additive since bridge 0.24.0
     amendments: p.amendments?.map(a => ({ text: a.text, at: a.at })) || undefined, // the user's follow-ups on this nudge
     screenshot: p.screenshot, screenshotAfter: p.screenshotAfter,
     browserSource: p.browserSource || undefined,
