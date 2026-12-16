@@ -28,7 +28,6 @@
   }
   let browserSource = null
   let sourceRequest = null
-  let sourceError = null // why the last registration failed; null while none has
   function ensureSource() {
     if (browserSource) return Promise.resolve(browserSource)
     // A transient startup/navigation race must not disable sending for the
@@ -37,11 +36,10 @@
       .then(() => boundedReply(chrome.runtime.sendMessage({ type: 'nudge-source-register', document: documentToken })))
       .then(result => {
         browserSource = result?.ok ? result.source : null
-        sourceError = browserSource ? null : String(result?.error || 'worker returned no source')
-        if (!browserSource) console.warn('[groundworks-nudge] tab registration failed:', sourceError)
+        if (!browserSource) console.warn('[groundworks-nudge] tab registration failed:', result?.error || 'worker returned no source')
         return browserSource
       })
-      .catch(error => { sourceError = String(error); console.warn('[groundworks-nudge] tab registration failed:', sourceError); return null })
+      .catch(error => { console.warn('[groundworks-nudge] tab registration failed:', String(error)); return null })
       .finally(() => { sourceRequest = null })
     return sourceRequest
   }
@@ -1415,8 +1413,8 @@
     }).finally(() => { declaredBusy = false })
   }
   // A registration lost to a busy machine or a navigation race is tried again
-  // on its own (2026-12-03): until then the tab cannot send, and the page that
-  // owns the choice would go on naming a listening agent.
+  // on its own (2026-12-03). It binds screenshots to this tab; a declared send
+  // carries none and goes out without it (2026-12-16).
   const SOURCE_RETRY_MS = [1000, 2000, 4000, 8000, 15000]
   let sourceTimer = null
   let sourceTries = 0
@@ -1433,15 +1431,6 @@
     }
     emitStatus()
   }
-  // One click waits for a slow registration instead of failing on the first miss.
-  async function sourceWithin(ms) {
-    const until = Date.now() + ms
-    while (!await ensureSource()) {
-      if (dead || Date.now() >= until) return null
-      await new Promise(done => setTimeout(done, 700))
-    }
-    return browserSource
-  }
   async function sendDeclared(btn) {
     if (declaredBusy) return
     declaredBusy = true
@@ -1454,8 +1443,6 @@
     const field = scope.querySelector('[data-nudge-text]')
     const text = (field && 'value' in field ? field.value : '').trim()
     declaredReport(btn, 'sending', {})
-    await sourceReady
-    if (!await sourceWithin(12000)) { declaredReport(btn, 'failed', { reason: 'source', detail: sourceError }); say('alert', 'Tab registration unavailable — try again'); return }
     const ctx = (n) => { const selector = cssPath(n); const r = n.getBoundingClientRect(); return { ...elementContext(n, selector, sourceHint(n)), rect: { x: r.left, y: r.top, w: r.width, h: r.height } } }
     const payload = {
       text, author,
@@ -1515,9 +1502,9 @@
         agent, state: p.status === 'resolved' ? 'done' : wake === 'push' ? 'working' : wake === 'pull' ? 'received' : 'waiting',
       }
     })
-    // `source`: whether this tab is registered, without which no send leaves it
-    const source = browserSource ? 'ready' : sourceError ? 'failed' : 'pending'
-    return { ready: mode !== 'off', source, bridge: wsOk, ...route, nudges }
+    // `source` once said whether this tab was registered, without which no send
+    // left it. None waits for that any more; pages that still read it hear so.
+    return { ready: mode !== 'off', source: 'ready', bridge: wsOk, ...route, nudges }
   }
   function emitStatus(force = false) {
     // updatePill runs during start-up too, before every list below exists

@@ -12,6 +12,7 @@ import {
 } from './runtime.mjs'
 import { ensureBridge } from '../bridge/lifecycle.mjs'
 import { discoverPreviews, previewHost } from './preview-hosts.mjs'
+import { canQueue, codexThread } from './codex-wake.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.dirname(HERE)
@@ -247,6 +248,14 @@ if (command === 'help' || command === '--help' || command === '-h') {
   process.env.NUDGE_AGENT_RUNTIME = String(options.runtime || resolveAgentRuntime())
   process.env.NUDGE_AGENT_SURFACE = String(options.surface || resolveAgentSurface())
   process.env.NUDGE_WAKE = String(options.wake || resolveWake())
+  // A Codex session is woken through its own queue, never through this output.
+  // So push is checked here rather than taken from the caller; an explicit pull
+  // stays pull, and the ACP launcher brings its own wake.
+  const thread = process.env.NUDGE_WATCH_JSON === '1' ? null : codexThread()
+  if (thread && options.wake !== 'pull') {
+    process.env.NUDGE_WAKE = await canQueue() ? 'push' : 'pull'
+    if (process.env.NUDGE_WAKE === 'push') process.env.NUDGE_CODEX_THREAD = thread
+  }
   const arming = {
     state: 'arming',
     agentId,

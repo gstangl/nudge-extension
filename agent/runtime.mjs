@@ -47,6 +47,12 @@ export function resolveAgentSurface(env = process.env) {
   return env.ZED_ENVIRONMENT ? 'Zed' : 'CLI'
 }
 
+/** What a woken session is told. Only ids travel; the prompt itself is read through the CLI. */
+export function wakeText({ kind, id, project }) {
+  if (kind === 'withdrawn') return `Groundworks Nudge: I withdrew ${id}. Stop work on it and follow the Nudge withdrawal instructions.`
+  return `Groundworks Nudge: I sent a ${kind === 'amended' ? 'follow-up for' : 'browser instruction as'} ${id}. Read it with groundworks-nudge show ${id} and follow the Nudge and project instructions. Its owning worktree is ${JSON.stringify(project)}.`
+}
+
 /** Missing or invalid wake capability is always pull. */
 export function resolveWake(env = process.env) {
   return env.NUDGE_WAKE === 'push' ? 'push' : 'pull'

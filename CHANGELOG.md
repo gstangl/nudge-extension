@@ -7,7 +7,21 @@ bump lands here in the same change — no silent releases.
 
 The changelog is English throughout.
 
-## Unreleased — agent presence and pickup (extension `1.0.0-beta.10`, bridge 0.24.0)
+## Unreleased — Codex wakes, a choice always leaves (extension `1.0.0-beta.11`, bridge 0.24.0)
+
+- A browser prompt wakes an idle Codex session. Its watcher hands the order to
+  the session's own queue (`codex queue`, Codex CLI 0.178); no chat message and no
+  editor configuration is needed. `watch` checks for the queue in a Codex
+  session and reports `push` or `pull` accordingly; `--wake pull` still wins. An
+  order Codex does not take after three attempts stays stored and turns the
+  session's display to pull. `test/codex-live-wake.mjs` proves the chain live.
+- A declared send no longer waits for, or fails on, the tab's registration
+  (`reason: source`). Registration binds screenshots and these sends have none.
+  `groundworks-nudge:status` keeps its `source` field and always says `ready`.
+- Opening or switching another tab, or changing the focused window, no longer
+  voids a tab's registration.
+
+## Unreleased — agent presence and pickup (bridge 0.24.0)
 
 - A project-scoped watcher no longer drops its preview claim on a slow
   machine. Its process scan (`lsof`) took 1.5–5 s with many Portless routes and

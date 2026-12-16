@@ -17,7 +17,9 @@ import {
   resolveAgentSurface,
   resolveStoreDir,
   resolveWake,
+  wakeText,
 } from '../agent/runtime.mjs'
+import { createCodexWake } from '../agent/codex-wake.mjs'
 
 const STORE_DIR = resolveStoreDir()
 const PORT = Number(process.env.NUDGE_PORT || 4700) // the bridge is port-configurable — its clients must be too
@@ -26,7 +28,17 @@ const scopedProject = process.env.NUDGE_PROJECT || null
 const explicitHost = process.env.NUDGE_PREVIEW_URL ? previewHost(process.env.NUDGE_PREVIEW_URL) : null
 const jsonWake = process.env.NUDGE_WATCH_JSON === '1'
 let previewHosts = jsonWake ? [] : null
+// Codex: the line below reaches nobody, the session's own queue does. Set by the
+// CLI after it checked that queue; a failed hand-over shows as pull until one works.
+const wakeCodex = process.env.NUDGE_CODEX_THREAD && createCodexWake({
+  thread: process.env.NUDGE_CODEX_THREAD,
+  onState: (ok, error) => {
+    IDENTITY.wake = ok ? 'push' : 'pull'
+    if (!ok) console.error('[nudge-watch] Codex did not take the wake:', error.message)
+  },
+})
 function announce(kind, id, url, mine, text) {
+  if (wakeCodex && mine && ownsPreview(url)) wakeCodex(wakeText({ kind, id, project: scopedProject || process.cwd() }))
   if (!jsonWake) { console.log(text); return }
   // An ACP turn requires proof that this exact session still owns the URL.
   if (mine && ownsPreview(url)) console.log(JSON.stringify({ kind, id }))

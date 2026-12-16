@@ -6,7 +6,7 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { fileURLToPath } from 'node:url'
 import { bridgeIdentity, ensureBridge } from '../bridge/lifecycle.mjs'
-import { resolveStoreDir } from './runtime.mjs'
+import { resolveStoreDir, wakeText } from './runtime.mjs'
 
 const cli = fileURLToPath(new URL('./groundworks-nudge.mjs', import.meta.url))
 const wakeMethods = new Set(['new', 'amended', 'withdrawn'])
@@ -95,9 +95,7 @@ export async function proxyAcp(runtime, command, args) {
     const id = `groundworks-nudge:${randomUUID()}`
     state.injected = id
     requests.set(id, { state, injected: true })
-    const text = event.kind === 'withdrawn'
-      ? `Groundworks Nudge: I withdrew ${event.id}. Stop work on it and follow the Nudge withdrawal instructions.`
-      : `Groundworks Nudge: I sent a ${event.kind === 'amended' ? 'follow-up for' : 'browser instruction as'} ${event.id}. Read it with groundworks-nudge show ${event.id} and follow the Nudge and project instructions. Its owning worktree is ${JSON.stringify(state.project)}.`
+    const text = wakeText({ ...event, project: state.project })
     write(child.stdin, { jsonrpc: '2.0', id, method: 'session/prompt',
       params: { sessionId: state.id, prompt: [{ type: 'text', text }] } })
   }
