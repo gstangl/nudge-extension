@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { discoverPreviews, previewHost, listeningProcesses, listeningPorts, processDirectories } from '../../agent/preview-hosts.mjs'
+import { discoverPreviews, nextPreviewHosts, previewHost, listeningProcesses, listeningPorts, processDirectories } from '../../agent/preview-hosts.mjs'
 
 const homes = []
 afterEach(() => { for (const home of homes.splice(0)) fs.rmSync(home, { recursive: true, force: true }) })
@@ -167,5 +167,41 @@ describe('serving process directories', () => {
     fs.mkdirSync(path.join(procRoot, '2001'), { recursive: true })
     fs.symlinkSync(f.project, path.join(procRoot, '2001/cwd'))
     expect([...processDirectories([2001, 2002], { platform: 'linux', procRoot })]).toEqual([[2001, f.project]])
+  })
+})
+
+// 2026-12-13: on a busy Mac one lsof over ~85 routes took 1.5-2.2 s, past the
+// old 1 s cap. The pass then claimed NO previews and the tab said "no agent
+// listening". A failed inspection must read as unknown, never as "none".
+describe('incomplete discovery never drops a live claim', () => {
+  const timedOut = () => { throw Object.assign(new Error('spawnSync lsof ETIMEDOUT'), { code: 'ETIMEDOUT' }) }
+  it('reports a failed lsof to onError, but not a stopped route (exit 1 with records)', () => {
+    const errors = []
+    listeningPorts([4321], { platform: 'darwin', run: timedOut, onError: e => errors.push(e.code) })
+    processDirectories([1001], { platform: 'darwin', run: timedOut, onError: e => errors.push(e.code) })
+    expect(errors).toEqual(['ETIMEDOUT', 'ETIMEDOUT'])
+    const quiet = []
+    listeningPorts([4321, 4322], { platform: 'darwin', onError: e => quiet.push(e), run: () => {
+      throw Object.assign(new Error('one route is stopped'), { status: 1, stdout: 'p2001\nn127.0.0.1:4321\n' })
+    } })
+    expect(quiet).toEqual([])
+  })
+  it('marks a pass incomplete when a process inspection failed, complete otherwise', () => {
+    const f = fixture()
+    f.routes.splice(1); f.write()
+    const base = { home: f.home, cwd: f.project, env: {}, platform: 'darwin' }
+    const ok = discoverPreviews({ ...base, run: (cmd, args) => args.includes('cwd') ? `p1001\nn${f.project}\n` : 'p1001\nn127.0.0.1:4321\n' })
+    expect(ok.complete).toBe(true)
+    expect(ok.previews.map(p => p.host)).toEqual(['task-a.app.localhost:1355'])
+    const slow = discoverPreviews({ ...base, run: timedOut })
+    expect(slow.complete).toBe(false)
+    expect(slow.previews).toEqual([])
+  })
+  it('keeps claimed hosts through an incomplete pass and adds only proven ones', () => {
+    const live = ['task-a.app.localhost:1355']
+    expect(nextPreviewHosts(live, { hosts: [], complete: false })).toEqual(live)
+    expect(nextPreviewHosts(live, { hosts: ['task-a.other.localhost:1355'], complete: false })).toEqual([...live, 'task-a.other.localhost:1355'])
+    expect(nextPreviewHosts(live, { hosts: [], complete: true })).toEqual([])
+    expect(nextPreviewHosts(null, { hosts: ['x.localhost:1355'], complete: false })).toEqual(['x.localhost:1355'])
   })
 })

@@ -140,6 +140,8 @@ in Chromium; it is not a blanket Safari acceptance claim:
   A declared send reports the current recipient's capability to the page.
   An existing order reports its recorded recipient and waits if that session
   is unavailable, even when the host is assigned to another session.
+  When that session reads the order (`show`, `context`), the page also learns
+  that it was picked up (`pickedUpAt`); the state words keep their meaning.
 - **Parallel sessions coexist, routed per localhost** (origin-aware, 2026-07-07;
   supersedes the old "one live-watch session at a time"). The bridge keeps a
   roster of armed sessions; each localhost is owned by one agent — assigned in
