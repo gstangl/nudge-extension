@@ -16,7 +16,7 @@ const ARTIFACT_ROOT = path.join(ROOT, 'artifacts/safari')
 // and native-host manifests are deliberately absent.
 export const RUNTIME_FILES = Object.freeze([
   'LICENSE', 'INSTALL.md',
-  'agent/groundworks-nudge.mjs', 'agent/acp-wake.mjs', 'agent/codex-wake.mjs', 'agent/status-check.mjs', 'agent/runtime.mjs', 'agent/nudge-context.mjs', 'agent/preview-hosts.mjs',
+  'agent/groundworks-nudge.mjs', 'agent/acp-wake.mjs', 'agent/codex-wake.mjs', 'agent/homebrew.mjs', 'agent/status-check.mjs', 'agent/runtime.mjs', 'agent/nudge-context.mjs', 'agent/preview-hosts.mjs',
   'agent/nudge-session-start.sh', 'agent/NUDGE-SKILL.md', 'agent/setup-agent.sh',
   'bridge/bridge.mjs', 'bridge/store.mjs', 'bridge/images.mjs', 'bridge/watch-nudges.mjs',
   'bridge/lease.mjs', 'bridge/lifecycle.mjs', 'bridge/native-host.mjs', 'bridge/http-boundary.mjs',
@@ -100,6 +100,9 @@ export function auditRuntimeSources() {
   return { productVersion: manifest.version, bridgeVersion: pkg.version, node: pkg.engines.node, dependency: dep }
 }
 
+const COMMANDS = ['agent/groundworks-nudge.mjs', 'agent/homebrew.mjs']
+const modeOf = relative => relative.endsWith('.sh') || COMMANDS.includes(relative) ? 0o755 : 0o644
+
 export function stageRuntime({ out: outArg, dependencies = 'install' } = {}) {
   if (!['install', 'locked'].includes(dependencies)) throw new Error('Dependencies must be install or locked.')
   const out = validateOutput(outArg)
@@ -111,7 +114,7 @@ export function stageRuntime({ out: outArg, dependencies = 'install' } = {}) {
     const target = path.join(out, relative)
     fs.mkdirSync(path.dirname(target), { recursive: true })
     fs.copyFileSync(path.join(ROOT, relative), target)
-    fs.chmodSync(target, relative.endsWith('.sh') || relative === 'agent/groundworks-nudge.mjs' ? 0o755 : 0o644)
+    fs.chmodSync(target, modeOf(relative))
   }
   if (dependencies === 'install') {
     // npm verifies the tarball against the checked-in integrity. Never copy a
@@ -146,7 +149,7 @@ export function stageRuntime({ out: outArg, dependencies = 'install' } = {}) {
       const file = path.join(dir, entry.name)
       if (entry.isDirectory()) visit(file)
       else if (entry.isFile()) {
-        fs.chmodSync(file, file.endsWith('.sh') || file === path.join(out, 'agent/groundworks-nudge.mjs') ? 0o755 : 0o644)
+        fs.chmodSync(file, modeOf(path.relative(out, file).split(path.sep).join('/')))
         hashes.push(`${sha256(fs.readFileSync(file))}  ${path.relative(out, file).split(path.sep).join('/')}`)
       } else throw new Error('A non-regular file appeared in the payload.')
     }

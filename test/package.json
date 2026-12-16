@@ -11,7 +11,7 @@
   "scripts": {
     "test": "vitest run",
     "test:runtime": "node runtime-neutral.mjs",
-    "test:setup": "node setup-agent.mjs",
+    "test:setup": "node setup-agent.mjs && node homebrew-setup.mjs",
     "test:ci": "npm test && npm run test:runtime && npm run test:setup"
   },
   "dependencies": {

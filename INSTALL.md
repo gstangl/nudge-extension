@@ -19,16 +19,49 @@ Circled regions also include a screenshot. When done, the agent reports back int
   in the terminal, in **Zed**, and in **T3 Code**. Zed and T3 Code work through
   the CLI they drive — there is no separate plugin. Any other agent can use the
   `groundworks-nudge` command directly.
-- This repository cloned locally:
+- **Homebrew** for the short Chrome path, or this repository cloned locally:
   ```sh
   git clone https://github.com/gstangl/nudge-extension.git
   ```
 
-Choose the [Chrome installation below](#chrome-installation) or the
+Choose [Homebrew](#homebrew) for Chrome, the
+[Chrome installation from a clone](#chrome-installation) or the
 [Safari developer installation](docs/SAFARI.md#install-from-github).
 Safari does not require Chrome, Xcode, an Apple Developer account or a signed
 app for this temporary source-install path. It expires after Safari quits or
 24 hours; re-add the resource folder. Full Safari parity is not yet accepted.
+
+## Homebrew
+
+For Chrome on macOS or Linux:
+
+```sh
+brew install gstangl/tap/groundworks-nudge
+groundworks-nudge setup
+```
+
+`setup` copies the package to `~/.local/share/groundworks-nudge`, installs the
+command, the Skill and the optional hooks ([what that means](#4-set-up-the-agent-side)),
+registers Chrome's native host and starts the bridge. Pass `claude-code` or
+`codex` to set up just one runtime. Then, once, in Chrome:
+
+1. Open `chrome://extensions` and switch on **Developer mode**.
+2. Click **Load unpacked** and choose `~/.local/share/groundworks-nudge/extension`.
+   On macOS, press `Cmd+Shift+G` in the dialog to paste the path.
+
+Chrome must load that folder, never one inside Homebrew's directories: Chrome
+ties the extension to its folder, and Homebrew replaces the folder with every
+version. Continue with [Check that it works](#5-check-that-it-works).
+
+**Coming from a clone:** your shell still finds the clone's command first, so run
+the first setup by its full path: `"$(brew --prefix)/bin/groundworks-nudge" setup`.
+It takes over the command. Load the new folder and remove the older Groundworks
+Nudge card. Prompts in the store stay. To go back, run the clone's
+`./agent/setup-agent.sh` and `./bridge/install-native-host.sh`.
+
+**Update:** `brew upgrade groundworks-nudge && groundworks-nudge setup`. Until
+`setup` ran, the previous version stays active and the command says so. Invoke
+`/groundworks-nudge` again in open agent sessions.
 
 ## Opt-in ACP launcher
 
@@ -78,12 +111,15 @@ an unanswered question installs nothing and leaves ordinary work available.
 2. If local components are missing, explain what will be installed and ask
    once whether to set up Nudge, unless that setup is already authorized.
    Use this public repository's browser-specific installation instructions.
-   Clone into a stable user-selected tools location, outside the application
-   repository; retain the resolved Git Commit as the installation basis.
+   For Chrome, prefer [Homebrew](#homebrew) when `brew` is available.
+   Otherwise clone into a stable user-selected tools location, outside the
+   application repository; retain the resolved Git Commit as the installation
+   basis.
    Keep existing installations and prompt stores. A `different` Skill means
    its bytes differ from the current Nudge source, not necessarily that it is
    safe to overwrite: inspect the diff, preserve local edits and refresh a
-   confirmed older official copy using `./agent/setup-agent.sh`. Install the
+   confirmed older official copy using `./agent/setup-agent.sh`, or
+   `groundworks-nudge setup` for a Homebrew installation. Install the
    Skill once per active runtime; never add a second Project-owned copy or
    replace another capability with the same name. Nudge owns its updates.
 3. Interpret the observed checks using the table below. The status check performs no
@@ -125,6 +161,8 @@ incomplete. Invalid arguments exit nonzero. Read its fields, not just the exit
 code. `status` without `--check` retains its existing bridge-identity response.
 
 ## Chrome installation
+
+From a clone. With Homebrew, steps 1 to 4 are [two commands](#homebrew).
 
 ### 1. Install the bridge dependency
 
@@ -278,6 +316,8 @@ changes a pull runtime into an automatic push runtime.
 
 ## Updating
 
+Homebrew: `brew upgrade groundworks-nudge && groundworks-nudge setup`. From a clone:
+
 ```sh
 cd <path-to>/nudge-extension && git pull
 cd bridge && npm ci
@@ -336,5 +376,8 @@ healthy older bridge.
   `~/.grok/skills`, the `nudge-*.{mjs,sh}` and `runtime.mjs` files in
   `~/.claude/hooks` and `~/.codex/hooks`, and the two Nudge entries under
   `hooks` in `~/.claude/settings.json` and `~/.codex/hooks.json`.
+- Homebrew: `brew uninstall groundworks-nudge`, then delete
+  `~/.local/share/groundworks-nudge`. Uninstalling the package alone leaves the
+  parts above in place.
 - Data: the store is `~/.nudge` (or `~/.claude/nudge` on installations older
   than August 2026).

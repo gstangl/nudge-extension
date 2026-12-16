@@ -7,8 +7,27 @@ bump lands here in the same change — no silent releases.
 
 The changelog is English throughout.
 
-## Unreleased — Codex wakes, a choice always leaves (extension `1.0.0-beta.11`, bridge 0.24.0)
+## 1.0.0-beta.11 · Bridge 0.24.0 — 2026-12-16 (Codex wakes, Homebrew)
 
+Chrome numeric build: `1.0.0.12`; displayed version: `1.0.0-beta.11`. The first
+published release since 1.0.0-beta.3: it also contains 1.0.0-beta.4 below, which
+was never released on its own.
+
+### Homebrew
+- `brew install gstangl/tap/groundworks-nudge`, then `groundworks-nudge setup`.
+  Setup copies the package to `~/.local/share/groundworks-nudge` and activates
+  it there: command, Skill, hooks, Chrome's native host and the bridge. Chrome
+  derives an unpacked extension's ID from its folder, and Homebrew gives every
+  version a new one, so loading the extension from Homebrew's own folder would
+  break with each upgrade. After `brew upgrade`, run `setup` again; until then
+  the previous version keeps working and the command says so
+  (`test/homebrew-setup.mjs`). Coming from a clone, run the first setup as
+  `"$(brew --prefix)/bin/groundworks-nudge" setup`. Safari still needs a clone.
+- `groundworks-nudge --version` prints the product version.
+- The release archive is one `groundworks-nudge-<version>.tgz` with the bridge's
+  locked dependency inside, built by `scripts/package-release.mjs`.
+
+### Codex wakes, a choice always leaves
 - A browser prompt wakes an idle Codex session. Its watcher hands the order to
   the session's own queue (`codex queue`, Codex CLI 0.178); no chat message and no
   editor configuration is needed. `watch` checks for the queue in a Codex
@@ -21,7 +40,7 @@ The changelog is English throughout.
 - Opening or switching another tab, or changing the focused window, no longer
   voids a tab's registration.
 
-## Unreleased — agent presence and pickup (bridge 0.24.0)
+### Agent presence and pickup
 
 - A project-scoped watcher no longer drops its preview claim on a slow
   machine. Its process scan (`lsof`) took 1.5–5 s with many Portless routes and
@@ -39,7 +58,7 @@ The changelog is English throughout.
 - A tab's bridge WebSocket gives up a handshake after 5 s and retries, instead of
   waiting on a socket stuck in CONNECTING, which also blocked every retry.
 
-## Unreleased — Safari verification
+### Safari verification
 
 - Added real Safari page transport coverage for two fresh Portless worktrees:
   HTTP/WebSocket ownership, POST delivery, URL-scoped context and reload, with
@@ -51,7 +70,7 @@ The changelog is English throughout.
   native permission automation and Portless DNS prerequisites. Runtime and
   published Beta 1 versions remain unchanged.
 
-## Unreleased
+### Quiet pages, canvas parts, ACP launcher
 
 - Switching Nudge off no longer cuts the declared send of a quiet page
   (extension `1.0.0-beta.10`). Off is global: one click on the toolbar icon or
