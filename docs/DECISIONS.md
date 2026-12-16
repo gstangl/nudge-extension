@@ -6,6 +6,16 @@ developer (or agent) would otherwise re-litigate. The timeless core lives in
 does NOT duplicate them. Newest first. **If two entries conflict, the newer
 date wins.**
 
+## Off hides Nudge's tools; a quiet page keeps its own send (2026-12-16)
+Off is global and durable, because the owner wanted the toolbar gone in every
+tab. A quiet page shows no Nudge toolbar, so there the same switch had only one
+effect: it cut the page's declared send, without a word on how to bring it back.
+The owner met this several times as "the bridge does not connect" while bridge,
+agent and route were all in order. A page that declares itself quiet now stays
+connected when Nudge is off; its trusted click is still the only thing that
+sends. Rejected: an off state per site, which brings the toolbar back in every
+new preview origin.
+
 ## A page's own choice travels as a declared send (2026-11-18)
 The Groundworks sandbox wanted to give the agent a verdict on its variants
 (develop these further, final, reject). Teaching Nudge the picker's markup

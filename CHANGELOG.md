@@ -21,6 +21,14 @@ The changelog is English throughout.
 
 ## Unreleased
 
+- Switching Nudge off no longer cuts the declared send of a quiet page
+  (extension `1.0.0-beta.10`). Off is global: one click on the toolbar icon or
+  its shortcut in any local tab also disconnected every page that renders its
+  own choice (`data-nudge-chrome="quiet"`), and such a page could only fall back
+  to copying text. On a quiet page, off now hides Nudge's tools, and P and F stay
+  inert, while the page's own send and its status keep working. Every other
+  page is off as before.
+
 - A project-scoped watcher (`watch --project <worktree>`) names the worktree and
   branch it serves in the toolbar's session list, not the directory its session
   started in. A session in the main checkout that watches a task worktree no

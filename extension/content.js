@@ -196,7 +196,16 @@
     pill.style.display = hidden ? 'none' : 'flex'
     dots.style.display = hidden ? 'none' : 'block'
   }
-  const chromeWatch = new MutationObserver(() => { if (!dead) applyChrome() })
+  // "Off" puts Nudge's own chrome away. A quiet page has none on show: its own
+  // controls carry the conversation, so there "off" hides the toolbar and leaves
+  // the declared send connected. Otherwise one click on the icon in any other tab
+  // cut every page's own send, with nothing on that page to switch it back on.
+  const switchedOff = () => offSync() && !quietPage()
+  function followOff() {
+    if (switchedOff()) { if (mode !== 'off') setMode('off') }
+    else if (mode === 'off') setMode('idle')
+  }
+  const chromeWatch = new MutationObserver(() => { if (!dead) { followOff(); applyChrome() } })
   chromeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-nudge-chrome'] })
   function setMode(next) {
     mode = next
@@ -2087,7 +2096,10 @@
     if (e.composedPath().some(isEditable) || isEditable(document.activeElement) || isEditable(root.activeElement)) return
     if (whoMenu.classList.contains('on') || queue.classList.contains('on') || statusMenu.classList.contains('on')) return
     const k = e.key.toLowerCase()
-    if ((k === 'p' || k === 'f') && tucked()) showOnQuiet(true)
+    if ((k === 'p' || k === 'f') && tucked()) {
+      if (offSync()) return // switched off: no key brings the tools back, only the icon or its shortcut
+      showOnQuiet(true)
+    }
     if (k === 'p') { e.preventDefault(); e.stopPropagation(); setMode(mode === 'picking' ? 'idle' : 'picking') }
     else if (k === 'f') { e.preventDefault(); e.stopPropagation(); setMode(mode === 'drawing' ? 'idle' : 'drawing') }
   }
@@ -2211,7 +2223,8 @@
     if (dead || area !== 'local' || !changes.nudgeOff) return
     const off = !!changes.nudgeOff.newValue
     mirrorOff(off)
-    if (off !== (mode === 'off')) setMode(off ? 'off' : 'idle')
+    if (off && quietPage()) { showOnQuiet(false); setMode('idle') } // the toolbar goes, the page's own send stays
+    else followOff()
   })
 
   // Orphan self-cleanup: after chrome.runtime.reload() (dev auto-reload), content
@@ -2467,7 +2480,7 @@
     // Off beats everything: a switched-off Nudge restores nothing visible — no
     // toolbar, no draft. Only the remembered position, so the bar sits where the
     // user dragged it when switched back on.
-    if (offSync()) { if (snap?.pill) placePill(snap.pill.x, snap.pill.y); setMode('off'); return }
+    if (switchedOff()) { if (snap?.pill) placePill(snap.pill.x, snap.pill.y); setMode('off'); return }
     if (!snap) { setMode('idle'); return } // default: overlay visible on localhost
     // 1. the toolbar at its remembered spot in the FIRST paint — the async
     //    chrome.storage read lands on the same coordinates a tick later
@@ -2482,7 +2495,7 @@
     for (const [id, text] of snap.queue?.amend || []) qAmendDraft.set(id, text)
     queueWanted = sameRoute && !!snap.queue?.open
     // 3. the mode the user left the tab in — an overlay they switched off stays off
-    setMode(snap.mode === 'composing' ? 'idle' : (snap.mode || 'idle'))
+    setMode(snap.mode === 'composing' || snap.mode === 'off' ? 'idle' : (snap.mode || 'idle'))
     // 4. badge, dots and session label from the last known list. The WS frame
     //    overwrites all of it within a moment; this only kills the flicker.
     if (snap.agent) { agentLive = !!snap.agent.live; agentLabel = snap.agent.label || null; agentWake = snap.agent.wake || null; agents = snap.agent.list || [] }
@@ -2499,7 +2512,7 @@
   try { restoreSession() } catch (e) {
     console.warn('[groundworks-nudge] session restore failed:', e)
     try { sessionStorage.removeItem(SNAP_KEY) } catch { /* storage blocked */ }
-    setMode(offSync() ? 'off' : 'idle')
+    setMode(switchedOff() ? 'off' : 'idle')
   }
   // The synchronous mirror only knows THIS origin — a tab seeing localhost:5276
   // for the first time learns the truth only here, a tick later.
@@ -2507,7 +2520,7 @@
     chrome.storage.local.get('nudgeOff', ({ nudgeOff }) => {
       if (nudgeOff === undefined || dead) return
       mirrorOff(!!nudgeOff)
-      if (!!nudgeOff !== (mode === 'off')) setMode(nudgeOff ? 'off' : 'idle')
+      followOff()
     })
   } catch { /* extension reloading */ }
 

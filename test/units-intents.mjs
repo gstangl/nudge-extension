@@ -299,6 +299,41 @@ try {
     if (after.wake !== 'push' || order?.state !== 'received' || order?.agent !== pull.label) fail(`U10: switching future sends relabelled the existing order: ${JSON.stringify(order)}`)
     else pass('U10 the page sees the wake mode of the next recipient and retains the original pull order')
   }
+  // ---------- U11: switched off elsewhere, a quiet page keeps its own send ----------
+  // Off is global. Clicking the icon in one tab, only to clear its toolbar away, used to cut the declared
+  // send of every quiet page, and nothing on such a page said how to switch it back on.
+  {
+    const p11 = await ctx.newPage()
+    await p11.goto(`http://localhost:${PAGE}/?u11`, { waitUntil: 'domcontentloaded' }); await sleep(700)
+    const state = () => p11.evaluate(() => ({
+      ready: document.documentElement.hasAttribute('data-nudge-send-ready'),
+      pill: getComputedStyle(document.getElementById('__groundworks-nudge-host').shadowRoot.querySelector('.pill')).display !== 'none',
+    }))
+    const quiet = on => p11.evaluate(v => document.documentElement.toggleAttribute('data-nudge-chrome', v) && document.documentElement.setAttribute('data-nudge-chrome', 'quiet'), on)
+    const off = v => sw.evaluate(x => chrome.storage.local.set({ nudgeOff: x }), v)
+    await quiet(true); await sleep(200)
+    await off(true); await sleep(400)
+    const live = await state()
+    await p11.reload({ waitUntil: 'domcontentloaded' }); await sleep(500)
+    const plain = await state() // the page has not declared itself quiet yet: off holds
+    await quiet(true); await sleep(400)
+    const late = await state()
+    await p11.keyboard.press('p'); await sleep(200)
+    const key = await state()
+    const count = readPins().length
+    await p11.click('#pick-d'); await p11.click('#go')
+    const pin = await nextPin(count + 1)
+    await quiet(false); await sleep(300)
+    const left = await state()
+    await off(false); await sleep(300)
+    if (!live.ready || live.pill) fail(`U11: switching off elsewhere must leave the quiet page ready and bare, got ${JSON.stringify(live)}`)
+    else if (plain.ready || plain.pill) fail(`U11: off must hold until the page declares itself quiet, got ${JSON.stringify(plain)}`)
+    else if (!late.ready || late.pill) fail(`U11: a page that turns quiet while off must become ready, got ${JSON.stringify(late)}`)
+    else if (key.pill) fail('U11: while off, P must not bring the tools up')
+    else if (!pin) fail('U11: the declared send must arrive while Nudge is off elsewhere')
+    else if (left.ready || left.pill) fail(`U11: without quiet, off must hold again, got ${JSON.stringify(left)}`)
+    else pass('U11 switched off elsewhere, a quiet page keeps its declared send and shows none of Nudge\'s tools')
+  }
 } catch (e) {
   fail(e.stack || String(e))
 } finally {
