@@ -6,6 +6,18 @@ developer (or agent) would otherwise re-litigate. The timeless core lives in
 does NOT duplicate them. Newest first. **If two entries conflict, the newer
 date wins.**
 
+## Homebrew delivers, `setup` activates in one stable folder (2026-12-16)
+Homebrew is the maintainers' standard way to ship installable tools. Nudge does
+not fit it as is: Chrome loads an unpacked extension from a folder and derives
+its ID from that path, and Homebrew moves every version to a new folder and
+removes the old one. So the package is only the delivery, and one command copies
+it to `~/.local/share/groundworks-nudge` and activates it there. Rejected:
+loading Homebrew's `opt` link, which Chrome resolves to the versioned folder;
+activating from the formula's `post_install`, which would change a person's
+agent settings and running bridge as a side effect of `brew upgrade`; a Chrome
+Web Store listing, which is a separate decision. Safari stays with the clone,
+because staging its temporary resources needs the repository's scripts.
+
 ## Codex wakes through its own queue; a choice needs no tab registration (2026-12-16)
 The owner found the sandbox bar failing more often than it worked and took the
 missing Codex wake for the cause. There were two. First, Codex had no wake path:

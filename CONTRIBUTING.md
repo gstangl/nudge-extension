@@ -49,8 +49,8 @@ suites when you touch the extension or the bridge.
    cd test && npm run test:ci
    ```
    Vitest units for `store.mjs` and `runtime.mjs`, the runtime-neutral
-   integration (real bridge, real watcher, CLI, hook), and the idempotent
-   installer check. Takes a few seconds, needs no browser.
+   integration (real bridge, real watcher, CLI, hook), the idempotent
+   installer check and the Homebrew setup. Takes a few seconds, needs no browser.
 
 2. **Playwright suites**, each a standalone script with its own bridge on a
    side port and a throwaway store. The contract, the legs and the last
@@ -133,6 +133,25 @@ so tests do not require running inside a coding-agent session.
   Removed / Security`). No silent releases.
 - Write the entry for the reader who hits the behaviour, not for the author:
   what changed, why, and how it is proven (which suite leg).
+
+## Releasing
+
+Maintainers only. A release is one archive, delivered twice: as a GitHub release
+and through the Homebrew tap named in `groundworks/homebrew.json`.
+
+1. File the changelog's entries under `## <version> · Bridge <version> — <date>`,
+   merge, and check out that commit with CI green.
+2. `node scripts/package-release.mjs` builds the archive from the clean checkout
+   and prints its path and SHA-256.
+3. Rehearse: `groundworks homebrew publish --release <version> --archive <file>`
+   prints the plan. Install the rendered formula from a throwaway local tap and
+   run `brew test` and `brew audit --strict`. Keep `groundworks-nudge setup` out
+   of it: it replaces the installation you work with.
+4. Push the annotated tag `v<version>` on that commit, then repeat the command
+   with `--write`. It creates the release with `SHA256SUMS`, reads it back and
+   updates the formula.
+
+`groundworks` is the [Groundworks CLI](https://github.com/gstangl/groundworks).
 
 ## Code conventions
 

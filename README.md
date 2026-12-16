@@ -58,7 +58,7 @@ from that page go to the selected session.
 Without the Skill, prompts are stored and wait. Nothing is lost, but nothing
 happens either.
 
-The Skill is user-level (`./agent/setup-agent.sh`). After that, it is available
+The Skill is user-level (installed by `groundworks-nudge setup` or `./agent/setup-agent.sh`). After that, it is available
 in every project. You do not open this repository to use Nudge.
 
 Groundworks may offer **Use or set up Nudge (optional)** in its capability menu.
@@ -114,10 +114,20 @@ once; follow each browser's extension steps.
 
 | Browser | Installation | Bridge startup |
 |---|---|---|
-| Chrome / Chromium | [Load unpacked](INSTALL.md#chrome-installation) from `extension/` | Chrome native messaging host |
+| Chrome / Chromium | [Homebrew](INSTALL.md#homebrew), or [load unpacked](INSTALL.md#chrome-installation) from a clone | Chrome native messaging host |
 | Safari 26+ on macOS | [Temporary source installation](docs/SAFARI.md#install-from-github); no Xcode or signing | CLI or agent session hook; no Safari native autostart |
 
-The Chrome quickstart follows. For Safari alone, use the linked Safari guide
+For Chrome with Homebrew:
+
+```sh
+brew install gstangl/tap/groundworks-nudge
+groundworks-nudge setup
+```
+
+`setup` names the one folder to load in `chrome://extensions` and does the rest;
+continue with step 4 below. Run it again after every `brew upgrade`.
+
+The same from a clone follows. For Safari alone, use the linked Safari guide
 and skip Chrome's native host. Full troubleshooting is in [INSTALL.md](INSTALL.md).
 
 ```sh

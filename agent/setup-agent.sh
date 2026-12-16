@@ -21,7 +21,8 @@ if [ -e "$LAUNCHER" ] && [ ! -L "$LAUNCHER" ]; then
   echo "refused: $LAUNCHER exists and is not a symlink" >&2
   exit 3
 fi
-ln -sfn "$HERE/groundworks-nudge.mjs" "$LAUNCHER"
+# The Homebrew package names its own command here, which survives upgrades.
+ln -sfn "${NUDGE_LAUNCHER_TARGET:-$HERE/groundworks-nudge.mjs}" "$LAUNCHER"
 chmod +x "$HERE/groundworks-nudge.mjs"
 
 install_skill() {

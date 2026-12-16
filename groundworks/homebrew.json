@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "kind": "formula",
+  "name": "groundworks-nudge",
+  "display_name": "Groundworks Nudge",
+  "description": "Prompt your local coding agent from the running web app",
+  "homepage": "https://github.com/gstangl/nudge-extension",
+  "license": "MIT",
+  "tap": "gstangl/homebrew-tap",
+  "release_repository": "gstangl/nudge-extension",
+  "asset": "groundworks-nudge-{version}.tgz",
+  "formula": {
+    "runtime": "node",
+    "install": "files",
+    "executables": {
+      "groundworks-nudge": "agent/homebrew.mjs"
+    },
+    "depends_on": [],
+    "test_ruby": [
+      "assert_match \"not set up yet\", shell_output(\"#{bin}/groundworks-nudge status 2>&1\", 1)"
+    ]
+  }
+}

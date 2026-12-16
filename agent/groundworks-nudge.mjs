@@ -195,7 +195,8 @@ function usage() {
   ensure-bridge
   acp <claude-code|codex> -- <agent command> [args...]
   acp-arm --label <name> --project <worktree>
-  store-path`)
+  store-path
+  --version`)
 }
 
 const [command = 'help', ...rawArgs] = process.argv.slice(2)
@@ -215,6 +216,8 @@ async function markPickedUp(pins, agentId) {
 
 if (command === 'help' || command === '--help' || command === '-h') {
   usage()
+} else if (command === '--version') {
+  console.log(JSON.parse(fs.readFileSync(path.join(ROOT, 'extension/manifest.json'), 'utf8')).version_name)
 } else if (command === 'bridge') {
   await import(path.join(ROOT, 'bridge', 'bridge.mjs'))
 } else if (command === 'ensure-bridge') {
