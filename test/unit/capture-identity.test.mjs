@@ -194,6 +194,15 @@ describe('privileged browser identity and capture continuity', () => {
     }
     expect(await h.register()).toMatchObject({ ok: false })
   })
+  it('registers while other tabs are opened and windows change focus', async () => {
+    const h = harness()
+    h.state.probeHook = () => {
+      h.tabs.onActivated.emit({ windowId: 10, tabId: 2 })
+      h.windows.onFocusChanged.emit(20)
+      return { document: 'content_document_1', url: h.state.url }
+    }
+    expect(await h.register()).toMatchObject({ ok: true })
+  })
   it('rejects a replacement registration without a navigation boundary', async () => {
     const h = harness()
     const old = await h.register()

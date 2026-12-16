@@ -6,6 +6,19 @@ developer (or agent) would otherwise re-litigate. The timeless core lives in
 does NOT duplicate them. Newest first. **If two entries conflict, the newer
 date wins.**
 
+## Codex wakes through its own queue; a choice needs no tab registration (2026-12-16)
+The owner found the sandbox bar failing more often than it worked and took the
+missing Codex wake for the cause. There were two. First, Codex had no wake path:
+the ACP launcher has one, but only for sessions started through a custom editor
+entry, and the owner's were not. `codex queue` reaches any running session, so
+the watcher uses it, and checks for it instead of trusting a declared `push`.
+Second, a declared send was refused while its tab was not registered, for Claude
+as well. Registration binds screenshots to a tab and a declared send has none, so
+the send no longer asks for it. Registration itself failed whenever another tab
+was activated or a window changed focus meanwhile, which several agents in one
+browser do all the time; it now depends on its own tab only. Rejected: longer
+timeouts and more retries, which had already been tried twice.
+
 ## Off hides Nudge's tools; a quiet page keeps its own send (2026-12-16)
 Off is global and durable, because the owner wanted the toolbar gone in every
 tab. A quiet page shows no Nudge toolbar, so there the same switch had only one

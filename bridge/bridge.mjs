@@ -22,7 +22,7 @@ import { ORIGIN_OK, admissionError, readJsonBody } from './http-boundary.mjs'
 import { execFile } from 'node:child_process'
 import { previewHost } from '../agent/preview-hosts.mjs'
 
-const VERSION = '0.23.1'
+const VERSION = '0.24.0'
 const PORT = Number(process.env.NUDGE_PORT || 4700)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const log = (...a) => console.error('[nudge-bridge]', ...a)
@@ -195,6 +195,16 @@ function handle(req, res) {
   if (req.method === 'POST' && m)
     // offline-created nudges are attributed on resolve to the owner of THEIR host
     return store.resolvePin(m[1], ownerStamp(hostOf(store.getPin(m[1])?.url))) ? json(res, 200, { ok: true }) : json(res, 404, { error: 'not found' })
+  // the agent read an open nudge: the page can say "picked up" instead of a bare
+  // "working". Body: {session}; only the owning session (or anyone for an
+  // ownerless nudge) counts, and only the first read.
+  const mpu = url.pathname.match(/^\/comments\/((?:pin|nudge)_\d+)\/picked-up$/)
+  if (req.method === 'POST' && mpu)
+    return readBody(req, res, (body) => {
+      const r = store.markPickedUp(mpu[1], typeof body?.session === 'string' ? body.session : '')
+      if (r.pin) { if (r.changed) log(`picked up ${mpu[1]}`); return json(res, 200, { ok: true, pickedUpAt: r.pin.pickedUpAt }) }
+      json(res, r.error === 'not_found' ? 404 : 409, { error: r.error })
+    })
   // append a follow-up to an OPEN nudge (History "+ amend") — re-wakes its agent
   const mam = url.pathname.match(/^\/comments\/((?:pin|nudge)_\d+)\/amend$/)
   if (req.method === 'POST' && mam)
@@ -284,7 +294,7 @@ function refreshLegacyHosts(key, pid) {
   const pending = legacyDiscovery.get(key)
   if (pending?.pid === pid && Date.now() - pending.at < 10000) return
   legacyDiscovery.set(key, { pid, at: Date.now() })
-  execFile(process.execPath, [path.join(HERE, '../agent/preview-hosts.mjs'), String(pid)], { timeout: 5000, maxBuffer: 64000 }, (error, output) => {
+  execFile(process.execPath, [path.join(HERE, '../agent/preview-hosts.mjs'), String(pid)], { timeout: 20_000, maxBuffer: 64000 }, (error, output) => {
     if (error) return
     const agent = roster.get(key)
     if (!agent || agent.pid !== pid) return

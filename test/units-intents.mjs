@@ -196,6 +196,22 @@ try {
     }
   }
 
+  // ---------- U6b: reading a nudge with `show` tells the page it was picked up ----------
+  // (2026-12-13) The state words stay; the additive `pickedUpAt` carries the read.
+  {
+    const before = ((await q('window.__status'))?.nudges || []).find(n => n.id === 'nudge_2')
+    const cli = spawn(process.execPath, [path.join(HERE, '../agent/groundworks-nudge.mjs'), 'show', 'nudge_2'], { env: { ...process.env, NUDGE_PORT: String(PORT), NUDGE_AGENT_ID: 'u6b-reader' }, stdio: 'ignore' })
+    const code = await new Promise(done => cli.on('exit', done))
+    let after = null
+    for (let i = 0; i < 40 && !after?.pickedUpAt; i++) { await sleep(100); after = ((await q('window.__status'))?.nudges || []).find(n => n.id === 'nudge_2') }
+    const late = await fetch(`${B}/comments/nudge_1/picked-up`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"session":"u6b-reader"}' })
+    if (before?.pickedUpAt !== null) fail(`U6b: an unread nudge reports pickedUpAt null, got ${JSON.stringify(before)}`)
+    else if (code !== 0 || !Date.parse(after?.pickedUpAt || '')) fail(`U6b: show must mark the pickup (exit ${code}), got ${JSON.stringify(after)}`)
+    else if (after.state !== before.state) fail(`U6b: pickup must not change the state word, ${before.state} -> ${after.state}`)
+    else if (late.status !== 409) fail(`U6b: a resolved nudge cannot be picked up, got ${late.status}`)
+    else pass('U6b show marks the pickup; the page hears pickedUpAt with its state unchanged; a done nudge refuses')
+  }
+
   // ---------- U7: a trusted click pulls an open nudge back; a scripted one does not ----------
   {
     await q(`document.getElementById('back').setAttribute('data-nudge-withdraw', 'nudge_2')`)
@@ -238,9 +254,9 @@ try {
     else pass('U8 a quiet page keeps the toolbar and toasts out of sight, sends all the same, and the icon or P show it')
   }
 
-  // ---------- U9: a slow registration delays a send, it does not lose it; the page hears which ----------
+  // ---------- U9: a choice needs no tab registration; the tab still registers later ----------
   {
-    // A busy machine: the worker's probe of the document gets no answer in time.
+    // A busy machine: the worker's probe of the document gets no answer.
     await sw.evaluate(() => {
       const real = chrome.tabs.sendMessage.bind(chrome.tabs)
       globalThis.__stall = true
@@ -249,28 +265,25 @@ try {
     const before = readPins().length
     const p9 = await ctx.newPage()
     await p9.goto(`http://localhost:${PAGE}/?u9`, { waitUntil: 'domcontentloaded' })
-    const status = async () => { await p9.evaluate(() => document.dispatchEvent(new CustomEvent('groundworks-nudge:status-request'))); return p9.evaluate(() => window.__status) }
-    let stalled = null
-    for (let i = 0; i < 60 && stalled?.source !== 'failed'; i++) { await sleep(100); stalled = await status() }
+    const tabOf = async () => (await (await fetch(`${B}/.identity`)).json()).tabs?.find(t => t.url.includes('?u9'))
+    let tab = null
+    for (let i = 0; i < 100 && !tab; i++) { await sleep(100); tab = await tabOf() }
+    const unregistered = tab && !tab.browserSource
+    await p9.evaluate(() => document.dispatchEvent(new CustomEvent('groundworks-nudge:status-request')))
+    const told = await p9.evaluate(() => window.__status?.source)
     await p9.click('#pick-d')
     await p9.click('#go')
-    await sleep(3000)
-    const meanwhile = await p9.evaluate(() => window.__events.at(-1)?.state)
-    await sw.evaluate(() => { globalThis.__stall = false })
     let ev = null
-    for (let i = 0; i < 100 && !['sent', 'queued', 'failed'].includes(ev?.state); i++) { await sleep(100); ev = await p9.evaluate(() => window.__events.at(-1)) }
-    let after = null
-    for (let i = 0; i < 100 && after?.source !== 'ready'; i++) { await sleep(100); after = await status() }
-    const tabOf = async () => (await (await fetch(`${B}/.identity`)).json()).tabs?.find(t => t.url.includes('?u9'))
-    let tab = await tabOf()
-    for (let i = 0; i < 100 && !tab?.browserSource; i++) { await sleep(100); tab = await tabOf() }
-    if (!['sent', 'queued'].includes(ev?.state)) fail(`U9: the send must go out once registered, got ${JSON.stringify(ev)}`)
-    else if (meanwhile !== 'sending') fail(`U9: the click must wait for the registration, got ${meanwhile}`)
-    else if (stalled?.source !== 'failed') fail(`U9: an unregistered tab must say so, got ${JSON.stringify(stalled)}`)
-    else if (readPins().length !== before + 1) fail(`U9: exactly one nudge expected, got ${readPins().length - before}`)
-    else if (after?.source !== 'ready') fail(`U9: the registered tab must say so, got ${JSON.stringify(after)}`)
+    for (let i = 0; i < 20 && !['sent', 'queued', 'failed'].includes(ev?.state); i++) { await sleep(100); ev = await p9.evaluate(() => window.__events.at(-1)) }
+    const pins = readPins()
+    await sw.evaluate(() => { globalThis.__stall = false })
+    for (let i = 0; i < 200 && !tab?.browserSource; i++) { await sleep(100); tab = await tabOf() }
+    if (!unregistered) fail('U9: the stall must leave the tab unregistered')
+    else if (!['sent', 'queued'].includes(ev?.state)) fail(`U9: the send must go out within 2 s, got ${JSON.stringify(ev)}`)
+    else if (pins.length !== before + 1 || pins.at(-1).units?.[0]?.id !== 'sbx:demo/d') fail(`U9: exactly this choice must be stored, got ${pins.length - before}`)
+    else if (told !== 'ready') fail(`U9: the page must not be told to wait, got ${told}`)
     else if (!tab?.browserSource) fail('U9: the bridge must learn the late registration')
-    else pass('U9 a stalled registration is reported, retried, and delays the send instead of losing it')
+    else pass('U9 a choice arrives at once from a tab that could not register, and the tab registers later')
   }
   // U10: a pull order stays with its original session after a switch to push.
   {

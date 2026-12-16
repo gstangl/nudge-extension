@@ -7,6 +7,38 @@ bump lands here in the same change — no silent releases.
 
 The changelog is English throughout.
 
+## Unreleased — Codex wakes, a choice always leaves (extension `1.0.0-beta.11`, bridge 0.24.0)
+
+- A browser prompt wakes an idle Codex session. Its watcher hands the order to
+  the session's own queue (`codex queue`, Codex CLI 0.178); no chat message and no
+  editor configuration is needed. `watch` checks for the queue in a Codex
+  session and reports `push` or `pull` accordingly; `--wake pull` still wins. An
+  order Codex does not take after three attempts stays stored and turns the
+  session's display to pull. `test/codex-live-wake.mjs` proves the chain live.
+- A declared send no longer waits for, or fails on, the tab's registration
+  (`reason: source`). Registration binds screenshots and these sends have none.
+  `groundworks-nudge:status` keeps its `source` field and always says `ready`.
+- Opening or switching another tab, or changing the focused window, no longer
+  voids a tab's registration.
+
+## Unreleased — agent presence and pickup (bridge 0.24.0)
+
+- A project-scoped watcher no longer drops its preview claim on a slow
+  machine. Its process scan (`lsof`) took 1.5–5 s with many Portless routes and
+  timed out at 1 s, so about one heartbeat in four claimed no preview and the
+  page said "no agent listening". Discovery now runs every 10 s in a child
+  process, off the wake loop, with a 6 s bound per scan; a scan that fails keeps
+  the last complete claim and may only add hosts it proved.
+  `discoverPreviews` reports `complete`; `preview-hosts.mjs --project <dir>`
+  prints `{hosts, complete}` for the watcher.
+- Pickup: reading an open nudge with `show` or `context` records `pickedUpAt`
+  (once, by the owning session; anyone for an ownerless nudge) through the new
+  additive route `POST /comments/<id>/picked-up`. Snapshots and the page's
+  `groundworks-nudge:status` carry the field; the state words are unchanged,
+  so pages that predate it keep working.
+- A tab's bridge WebSocket gives up a handshake after 5 s and retries, instead of
+  waiting on a socket stuck in CONNECTING, which also blocked every retry.
+
 ## Unreleased — Safari verification
 
 - Added real Safari page transport coverage for two fresh Portless worktrees:

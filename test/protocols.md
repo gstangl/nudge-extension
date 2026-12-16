@@ -222,6 +222,12 @@ separate installation gate, not proven by dragging this in-page toolbar.
   via `history.pushState` re-reports the state (Chrome resets icon and badge to
   grey on it). Run after any change to the toggle, `restoreSession`, the
   `nudgeOff` persistence or the icon wiring in sw.js.
+- `node test/codex-live-wake.mjs <codex-acp dist/index.js>` — **Suite AB (Codex
+  wakes)**, side port 4824, page 5324: the one suite with a real model. An idle
+  Codex session starts a turn from a click on a declared send, resolves it and
+  answers in the same conversation. Manual: it uses the signed-in account. Run
+  after any change to `agent/codex-wake.mjs`, the wake path in `watch-nudges.mjs`
+  or a Codex update. `NUDGE_TEST_TRACE=1` prints the agent's tool calls.
 - `node test/cross-app.mjs` — **Suite J (Cross-App + Multi-Session)**, side port
   4792: nudges across the REAL apps at once (md-pdf, estimate, media, website) in
   four simultaneous tabs with four armed sessions and churning ownership — per-app

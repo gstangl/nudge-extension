@@ -60,7 +60,10 @@ groundworks-nudge watch --label "<label>" --project "$PWD" --wake <push|pull>
 ```
 
 Use `push` only when this runtime can surface watcher output as a new agent turn.
-Use `pull` otherwise. Missing or invalid capability is always `pull`.
+Use `pull` otherwise. Missing or invalid capability is always `pull`. In a Codex
+session leave `--wake` out: the command checks the session's own queue itself.
+Start the watcher attached to the session, never with `&`, `nohup` or `disown`:
+it ends itself as soon as the session no longer holds it.
 
 What decides this is the tool that starts the watcher, never the editor around it
 (Zed, T3 Code, Cursor, and similar GUIs are the editor, not the runtime).
@@ -70,9 +73,14 @@ Zed is a tested surface: Claude Code in Zed uses Monitor, so arm with `--wake pu
   `--wake push`. Monitor's stdout re-enters the conversation, and that is the
   autonomous wake. A background shell is not a push channel: its output goes to a
   file no turn reads, so a watcher armed that way is `--wake pull`.
-- **Codex, Grok Build, and other local agents** — start it as a long-running
-  child process and pass `--wake pull`, unless that runtime has its own channel
-  that turns watcher output into a new turn.
+- **Codex** — start it as a long-running command without `--wake`. It reports
+  `wake: push` when this Codex can queue a message into its own session
+  (`codex queue`); an order then starts a turn in this conversation by itself, or
+  follows the running one. Do not poll the command. `wake: pull` means this Codex
+  has no such queue.
+- **Grok Build and other local agents** — start it as a long-running child
+  process and pass `--wake pull`, unless that runtime has its own channel that
+  turns watcher output into a new turn.
 
 If the host tool expires while the opted-in session stays open, restart the
 watcher with the same label, route scope and wake capability. Do not start a

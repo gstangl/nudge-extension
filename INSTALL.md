@@ -32,9 +32,10 @@ app for this temporary source-install path. It expires after Safari quits or
 
 ## Opt-in ACP launcher
 
-To receive a Nudge in an idle Claude Code or Codex ACP session, start the agent
-through Nudge's local ACP launcher. It forwards ACP version 1 and preserves the
-thread that explicitly arms it. For a Zed custom external agent, point
+Most sessions do not need this: Claude Code wakes through Monitor and Codex
+through its own queue, also behind Zed's Codex adapter. The launcher serves ACP
+sessions that have neither. It starts the agent itself, forwards ACP version 1
+and preserves the thread that explicitly arms it. For a Zed custom external agent, point
 `command` at the installed `groundworks-nudge` launcher. Use the appropriate
 `args` below, with the absolute path and arguments of your installed ACP agent:
 
@@ -207,8 +208,8 @@ add it by default; if `groundworks-nudge help` prints "command not found", add
      Grok as the provider, then type `/groundworks-nudge` or pick
      `groundworks-nudge` from the `$` skill picker.
    The agent arms itself. The dot turns **green** and the toolbar shows the
-   session's name. A *Pull* tag on the green dot (typical for T3 Code and
-   Codex) means the prompt is read with your next chat message, not by itself.
+   session's name. A *Pull* tag on the green dot (typical for T3 Code)
+   means the prompt is read with your next chat message, not by itself.
 4. Click **Pick**, click one of the cards, type a short prompt, press Enter.
    A chip at the top right says **nudge_1 — agent working**. Done.
 

@@ -85,7 +85,10 @@ async function proveCurrentDocument(sender, documentToken) {
 }
 function sourceFor(sender, documentToken, register = false) {
   validateSender(sender, documentToken)
-  const epoch = captureEpoch(sender)
+  // Which document a tab shows does not depend on the active tab or the focused
+  // window. With several agents opening tabs, that voided registrations in a row.
+  const epochNow = () => register ? tabEpochs.get(sender.tab.id) || 0 : captureEpoch(sender)
+  const epoch = epochNow()
   return serializedIdentity(async () => {
     const current = await readIdentity()
     let record = current.tabs[sender.tab.id]
@@ -97,7 +100,7 @@ function sourceFor(sender, documentToken, register = false) {
         typeof record?.runtimeDocument === 'string' && record.runtimeDocument !== sender.documentId
       if (record?.document && !record.navigationPending && !runtimeSuccessor && (record.document !== documentToken || (record.runtimeDocument && record.runtimeDocument !== sender.documentId))) throw new Error('source successor requires a navigation boundary')
       await proveCurrentDocument(sender, documentToken)
-      if (epoch !== captureEpoch(sender)) throw new Error('source changed during document registration')
+      if (epoch !== epochNow()) throw new Error('source changed during document registration')
       record = { tab: record?.tab || randomToken(), document: documentToken, runtimeDocument: sender.documentId || null, navigationPending: false }
       await saveIdentity({ ...current, tabs: { ...current.tabs, [sender.tab.id]: record } })
     }
@@ -107,7 +110,7 @@ function sourceFor(sender, documentToken, register = false) {
       if (epoch !== captureEpoch(sender)) throw new Error('source changed during document verification')
       if (record.navigationPending) await saveIdentity({ ...current, tabs: { ...current.tabs, [sender.tab.id]: { ...record, navigationPending: false } } })
     }
-    if (epoch !== captureEpoch(sender)) throw new Error('source changed while persisting document identity')
+    if (epoch !== epochNow()) throw new Error('source changed while persisting document identity')
     return { browser: NUDGE_PLATFORM.browser, session: current.session, tab: record.tab, document: record.document }
   })
 }
