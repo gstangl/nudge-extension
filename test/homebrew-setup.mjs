@@ -1,5 +1,6 @@
 // The Homebrew package end to end, without Homebrew: a staged package stands in
-// for a Cellar folder, with LICENSE moved out of it as Homebrew does. Own HOME, store and side port 4825; no browser.
+// for a Cellar folder, with the two changes Homebrew makes:
+// LICENSE moves out of it and scripts start with Homebrew's own Node. Own HOME, store and side port 4825; no browser.
 // Proves: setup moves the package to one stable folder, registers Chrome's host
 // for exactly that folder and runs the bridge from it; a newer package is
 // announced, then activated in place without leftovers; foreign folders and
@@ -44,6 +45,9 @@ try {
   const one = path.join(staging, 'one/libexec'), two = path.join(staging, 'two/libexec')
   stageRuntime({ out: path.relative(ROOT, one) })
   fs.renameSync(path.join(one, 'LICENSE'), path.join(one, '../LICENSE'))
+  for (const file of ['agent/homebrew.mjs', 'agent/groundworks-nudge.mjs', 'bridge/bridge.mjs']) {
+    fs.writeFileSync(path.join(one, file), fs.readFileSync(path.join(one, file), 'utf8').replace('#!/usr/bin/env node', `#!${process.execPath}`))
+  }
   newer(one, two)
   const version = JSON.parse(fs.readFileSync(path.join(one, 'extension/manifest.json'), 'utf8')).version_name
 
@@ -73,9 +77,10 @@ try {
   fs.writeFileSync(path.join(live, 'mine.txt'), 'keep')
   const broken = path.join(staging, 'broken/libexec')
   fs.cpSync(path.dirname(one), path.dirname(broken), { recursive: true })
-  fs.appendFileSync(path.join(broken, 'agent/runtime.mjs'), '// damaged\n')
-  const damaged = run(broken, 'setup')
-  if (damaged.status !== 1 || !damaged.stderr.includes('agent/runtime.mjs') || fs.readFileSync(path.join(live, 'agent/runtime.mjs'), 'utf8').includes('damaged') || listener() !== pid) fail('a damaged package must change nothing')
+  fs.appendFileSync(path.join(broken, 'INSTALL.md'), 'changed')
+  fs.rmSync(path.join(broken, 'extension/queue.js'))
+  const incomplete = run(broken, 'setup')
+  if (incomplete.status !== 1 || !incomplete.stderr.includes('extension/queue.js') || fs.readFileSync(path.join(live, 'INSTALL.md'), 'utf8').endsWith('changed') || listener() !== pid) fail('an incomplete package must change nothing')
   const stale = run(two, 'status')
   if (!stale.stderr.includes('9.9.9 is installed') || JSON.parse(stale.stdout).app !== 'groundworks-nudge') fail('an upgrade must be announced while the old version keeps working')
   if (run(two, 'setup').status !== 0) fail('upgrading failed')
@@ -84,7 +89,7 @@ try {
   if (run(two, 'status').stderr) fail('after setup nothing is left to announce')
   if (fs.existsSync(path.join(live, 'bridge/demo.html')) || !fs.existsSync(path.join(live, 'agent/added.mjs'))) fail('the stable folder must match the new package')
   if (fs.readFileSync(path.join(live, 'mine.txt'), 'utf8') !== 'keep' || !fs.existsSync(path.join(live, 'bridge/native-host-wrapper.sh'))) fail('files outside the package must stay')
-  pass('a damaged package changes nothing; an upgrade is announced, then replaces the old version in place')
+  pass('an incomplete package changes nothing; an upgrade is announced, then replaces the old version in place')
 
   process.kill(next)
   for (let i = 0; i < 30 && listener(); i++) await new Promise(resolve => setTimeout(resolve, 100))

@@ -5,7 +5,6 @@
 // delivers: `setup` puts the package into one stable folder and activates it
 // there, and every other command runs that copy.
 import { execFileSync } from 'node:child_process'
-import crypto from 'node:crypto'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -23,33 +22,32 @@ const version = root => JSON.parse(fs.readFileSync(path.join(root, 'extension/ma
 const die = message => { console.error(message); process.exit(1) }
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
-// The package's own inventory: everything setup may write, replace or remove,
-// with its SHA-256.
+// The package's own inventory: everything setup may write, replace or remove.
 function inventory(root) {
   if (fs.lstatSync(root).isSymbolicLink() || JSON.parse(fs.readFileSync(path.join(root, 'RUNTIME.json'), 'utf8')).kind !== 'groundworks-nudge-portable-runtime') throw new Error('not a Groundworks Nudge package')
-  const files = new Map(fs.readFileSync(path.join(root, 'RUNTIME-SHA256'), 'utf8').trim().split('\n').map(line => [line.slice(66), line.slice(0, 64)]))
-  if ([...files.keys()].some(file => !file || path.isAbsolute(file) || file.split('/').includes('..'))) throw new Error('unsafe package inventory')
-  return files
+  const files = fs.readFileSync(path.join(root, 'RUNTIME-SHA256'), 'utf8').trim().split('\n').map(line => line.slice(66))
+  if (files.some(file => !file || path.isAbsolute(file) || file.split('/').includes('..'))) throw new Error('unsafe package inventory')
+  // Last, so an interrupted upgrade still knows the previous version's files.
+  return [...files, 'RUNTIME-SHA256']
 }
 
-// Read and check the whole package before anything is written.
+// Read the whole package before anything is written. Its hashes are not compared:
+// Homebrew checked the archive and then pointed the scripts' first line at its Node.
 function readPackage() {
   const files = new Map()
-  for (const [file, sha] of inventory(PACKAGE)) {
+  for (const file of inventory(PACKAGE)) {
     // Homebrew moves top-level files such as LICENSE out of the package folder.
     const from = [path.join(PACKAGE, file), path.join(PACKAGE, '..', file)].find(candidate => fs.existsSync(candidate))
-    const bytes = from && fs.readFileSync(from)
-    if (!bytes || crypto.createHash('sha256').update(bytes).digest('hex') !== sha) die(`The installed package is damaged (${file}). Run: brew reinstall groundworks-nudge`)
-    files.set(file, { bytes, mode: fs.statSync(from).mode & 0o111 ? 0o755 : 0o644 })
+    if (!from) die(`The installed package is incomplete (${file}). Run: brew reinstall groundworks-nudge`)
+    files.set(file, { bytes: fs.readFileSync(from), mode: fs.statSync(from).mode & 0o111 ? 0o755 : 0o644 })
   }
-  // Last, so an interrupted upgrade still knows the previous version's files.
-  return files.set('RUNTIME-SHA256', { bytes: fs.readFileSync(path.join(PACKAGE, 'RUNTIME-SHA256')), mode: 0o644 })
+  return files
 }
 
 function copyPackage() {
   let before = []
   if (fs.existsSync(LIVE)) {
-    try { before = [...inventory(LIVE).keys()] }
+    try { before = inventory(LIVE) }
     catch { die(`${LIVE} exists and is not a Groundworks Nudge installation. Move it away, then run setup again.`) }
   }
   const files = readPackage()
