@@ -7,9 +7,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { execSync } from 'node:child_process'
+import { execFile, execSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import WebSocket from 'ws' // resolves via bridge/node_modules (this file lives in bridge/)
-import { discoverPreviews, previewHost } from '../agent/preview-hosts.mjs'
+import { discoverPreviews, nextPreviewHosts, previewHost } from '../agent/preview-hosts.mjs'
 import {
   resolveAgentId,
   resolveAgentRuntime,
@@ -212,11 +213,37 @@ setInterval(() => {
     try { if (Date.now() - fs.statSync(TRANSCRIPT).mtimeMs > 60 * 60_000) process.exit(0) } catch { /* keep running */ }
   }
 }, 5000)
+// Preview ownership: which local app hosts this session serves. Discovery walks
+// processes (lsof) and can take seconds, so it no longer runs inside every 2 s
+// heartbeat: a timed-out pass reported NO hosts, the bridge dropped this
+// session's claim and the tab said "no agent listening" for that beat
+// (2026-12-13). Now one pass at start, then a child process every 10 s that
+// never blocks the wake loop. An incomplete pass (an inspection failed) never
+// shrinks the last complete answer; it may only add hosts it proved.
+const DISCOVERY_MS = Number(process.env.NUDGE_DISCOVERY_MS || 10_000)
+const PREVIEW_HOSTS = path.join(path.dirname(fileURLToPath(import.meta.url)), '../agent/preview-hosts.mjs')
+let discovering = false
+function refreshHosts() {
+  if (discovering || !scopedProject || explicitHost) return
+  discovering = true
+  execFile(process.execPath, [PREVIEW_HOSTS, '--project', scopedProject], { timeout: 20_000, maxBuffer: 64_000 }, (error, output) => {
+    discovering = false
+    if (error) return // a failed pass is unknown, not "no previews"
+    try {
+      const found = JSON.parse(output)
+      if (!Array.isArray(found?.hosts)) return
+      previewHosts = nextPreviewHosts(previewHosts, found)
+      IDENTITY.hosts = previewHosts
+    } catch { /* malformed output keeps the last answer */ }
+  })
+}
+if (explicitHost) previewHosts = [explicitHost]
+else if (scopedProject) {
+  try { previewHosts = discoverPreviews({ cwd: scopedProject }).previews.map(preview => preview.host) } catch { previewHosts = [] }
+  setInterval(refreshHosts, DISCOVERY_MS)
+}
+if (scopedProject || explicitHost) IDENTITY.hosts = previewHosts
 function heartbeat() {
-  if (scopedProject || explicitHost) {
-    previewHosts = explicitHost ? [explicitHost] : discoverPreviews({ cwd: scopedProject }).previews.map(preview => preview.host)
-    IDENTITY.hosts = previewHosts
-  }
   fetch(`http://127.0.0.1:${PORT}/agent/heartbeat`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

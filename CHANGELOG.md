@@ -7,6 +7,24 @@ bump lands here in the same change — no silent releases.
 
 The changelog is English throughout.
 
+## Unreleased — agent presence and pickup (extension `1.0.0-beta.10`, bridge 0.24.0)
+
+- A project-scoped watcher no longer drops its preview claim on a slow
+  machine. Its process scan (`lsof`) took 1.5–5 s with many Portless routes and
+  timed out at 1 s, so about one heartbeat in four claimed no preview and the
+  page said "no agent listening". Discovery now runs every 10 s in a child
+  process, off the wake loop, with a 6 s bound per scan; a scan that fails keeps
+  the last complete claim and may only add hosts it proved.
+  `discoverPreviews` reports `complete`; `preview-hosts.mjs --project <dir>`
+  prints `{hosts, complete}` for the watcher.
+- Pickup: reading an open nudge with `show` or `context` records `pickedUpAt`
+  (once, by the owning session; anyone for an ownerless nudge) through the new
+  additive route `POST /comments/<id>/picked-up`. Snapshots and the page's
+  `groundworks-nudge:status` carry the field; the state words are unchanged,
+  so pages that predate it keep working.
+- A tab's bridge WebSocket gives up a handshake after 5 s and retries, instead of
+  waiting on a socket stuck in CONNECTING, which also blocked every retry.
+
 ## Unreleased — Safari verification
 
 - Added real Safari page transport coverage for two fresh Portless worktrees:

@@ -200,6 +200,18 @@ function usage() {
 const [command = 'help', ...rawArgs] = process.argv.slice(2)
 const { options, positionals } = parseArgs(rawArgs)
 
+// Pickup (bridge 0.24.0): reading an open nudge's full context tells the bridge
+// this session has it, so the page can say "picked up" instead of a bare
+// "working". Best effort and bounded: reading never fails because of it, and an
+// older bridge without the route simply answers 404.
+async function markPickedUp(pins, agentId) {
+  await Promise.all(pins.filter(pin => pin.status === 'open').map(pin => request(`/comments/${pin.id}/picked-up`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ session: agentId || '' }),
+  }).catch(() => null)))
+}
+
 if (command === 'help' || command === '--help' || command === '-h') {
   usage()
 } else if (command === 'bridge') {
@@ -277,10 +289,10 @@ if (command === 'help' || command === '--help' || command === '-h') {
     try { host = previewHost(String(options.url)) } catch (error) { die(error.message, 2) }
   }
   const scope = { agentId, port: options.port, host, all: !!options.all, live }
-  const pins = scopedPins(store.pins || [], scope)
+  const openPins = scopedPins(store.pins || [], scope)
     .filter((pin) => pin.status === 'open')
     .sort((a, b) => Number(a.id.match(/\d+$/)?.[0]) - Number(b.id.match(/\d+$/)?.[0]))
-    .map((pin) => pinRecord(pin, dir))
+  const pins = openPins.map((pin) => pinRecord(pin, dir))
   const output = {
     bridge: live,
     store: dir,
@@ -296,6 +308,7 @@ if (command === 'help' || command === '--help' || command === '-h') {
       && (!agentId || ownsOwnerless(selection?.url, agentId, live)) ? selection : null
   }
   print(output)
+  if (command === 'context' && live && !scope.all) await markPickedUp(openPins, agentId)
 } else if (command === 'show') {
   const reference = positionals[0]
   if (!reference) die('show requires a pill number or nudge id')
@@ -308,6 +321,7 @@ if (command === 'help' || command === '--help' || command === '-h') {
     die(`Nudge ${reference} not found`, 3)
   }
   print(pinRecord(pin, dir))
+  if (pin.status === 'open') await markPickedUp([pin], String(options['agent-id'] || resolveAgentId() || '') || null)
 } else if (command === 'resolve') {
   const reference = positionals[0]
   if (!reference) die('resolve requires a pill number or nudge id')

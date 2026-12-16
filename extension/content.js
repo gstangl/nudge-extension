@@ -1494,6 +1494,8 @@
   // `groundworks-nudge:status` on document (detail: JSON string) for the nudges
   // that carry units on this page: waiting (no agent listens), received (a pull
   // agent gets it with its next message), working (a live agent has it), done.
+  // `pickedUpAt` (bridge 0.24.0) says the agent has read it; the state words stay
+  // as they were, so a page that predates the field keeps working.
   // A withdrawn nudge simply leaves the list. The page may ask again with
   // `groundworks-nudge:status-request` (it mounted after the last report).
   let lastStatus = ''
@@ -1509,7 +1511,7 @@
       const { agent, wake } = declaredDelivery(p)
       return {
         id: p.id, label: numOf(p), intent: p.intent || null, text: p.text || '', units: p.units.map(u => ({ id: u.id, label: u.label })),
-        createdAt: p.createdAt, resolvedAt: p.resolvedAt || null, amendments: p.amendments?.length || 0,
+        createdAt: p.createdAt, resolvedAt: p.resolvedAt || null, pickedUpAt: p.pickedUpAt || null, amendments: p.amendments?.length || 0,
         agent, state: p.status === 'resolved' ? 'done' : wake === 'push' ? 'working' : wake === 'pull' ? 'received' : 'waiting',
       }
     })
@@ -2015,6 +2017,11 @@
     try { chrome.runtime.sendMessage({ type: 'nudge-state', active: mode !== 'off', bridgeOk: wsOk, agentLive, open: openCount }) } catch { /* extension reloading */ }
   }
   let sock, retryTimer, retryDelay = 3000, hadOutage = false, lastHelloUrl = null
+  // A handshake that never completes keeps the socket CONNECTING, and connect()
+  // refuses to open a second one meanwhile: without a bound the tab stayed
+  // offline until the browser gave up on its own (2026-12-13).
+  const HANDSHAKE_MS = 5000
+  let handshakeTimer = null
   let endpointReady = false
   let dead = false // set by the orphan cleanup: NOTHING may reconnect afterwards
   function connect() {
@@ -2022,7 +2029,13 @@
     clearTimeout(retryTimer)
     let current
     try { current = new WebSocket(WS); sock = current } catch { return scheduleRetry() }
+    clearTimeout(handshakeTimer)
+    handshakeTimer = setTimeout(() => {
+      if (dead || sock !== current || current.readyState !== 0) return
+      try { current.close() } catch { /* already failing */ } // onclose schedules the retry
+    }, HANDSHAKE_MS)
     current.onopen = () => {
+      if (sock === current) clearTimeout(handshakeTimer)
       if (dead || sock !== current) return
       try { current.send(JSON.stringify({ type: 'hello', url: location.href, browserSource })); lastHelloUrl = location.href } catch { /* racing close */ }
       if (hadOutage) { notify('check', 'Bridge reconnected'); hadOutage = false }
@@ -2050,6 +2063,7 @@
       } catch { /* ignore malformed frames */ }
     }
     current.onclose = () => {
+      if (sock === current) clearTimeout(handshakeTimer)
       if (dead || sock !== current) return
       if (wsOk && !hadOutage) { notify('alert', 'Bridge disconnected'); hadOutage = true }
       wsOk = false; agentLive = false; updatePill(); scheduleRetry()
@@ -2258,6 +2272,7 @@
       latestAfterRequests.clear()
       window.removeEventListener('focus', onVisibility)
       clearTimeout(retryTimer)
+      clearTimeout(handshakeTimer)
       try { if (sock) { sock.onclose = null; sock.onerror = null; sock.close() } } catch { /* already dead */ }
       document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('mousemove', onMove, true)

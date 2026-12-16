@@ -196,6 +196,22 @@ try {
     }
   }
 
+  // ---------- U6b: reading a nudge with `show` tells the page it was picked up ----------
+  // (2026-12-13) The state words stay; the additive `pickedUpAt` carries the read.
+  {
+    const before = ((await q('window.__status'))?.nudges || []).find(n => n.id === 'nudge_2')
+    const cli = spawn(process.execPath, [path.join(HERE, '../agent/groundworks-nudge.mjs'), 'show', 'nudge_2'], { env: { ...process.env, NUDGE_PORT: String(PORT), NUDGE_AGENT_ID: 'u6b-reader' }, stdio: 'ignore' })
+    const code = await new Promise(done => cli.on('exit', done))
+    let after = null
+    for (let i = 0; i < 40 && !after?.pickedUpAt; i++) { await sleep(100); after = ((await q('window.__status'))?.nudges || []).find(n => n.id === 'nudge_2') }
+    const late = await fetch(`${B}/comments/nudge_1/picked-up`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"session":"u6b-reader"}' })
+    if (before?.pickedUpAt !== null) fail(`U6b: an unread nudge reports pickedUpAt null, got ${JSON.stringify(before)}`)
+    else if (code !== 0 || !Date.parse(after?.pickedUpAt || '')) fail(`U6b: show must mark the pickup (exit ${code}), got ${JSON.stringify(after)}`)
+    else if (after.state !== before.state) fail(`U6b: pickup must not change the state word, ${before.state} -> ${after.state}`)
+    else if (late.status !== 409) fail(`U6b: a resolved nudge cannot be picked up, got ${late.status}`)
+    else pass('U6b show marks the pickup; the page hears pickedUpAt with its state unchanged; a done nudge refuses')
+  }
+
   // ---------- U7: a trusted click pulls an open nudge back; a scripted one does not ----------
   {
     await q(`document.getElementById('back').setAttribute('data-nudge-withdraw', 'nudge_2')`)
