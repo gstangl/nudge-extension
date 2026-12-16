@@ -143,10 +143,10 @@ and through the Homebrew tap named in `groundworks/homebrew.json`.
    merge, and check out that commit with CI green.
 2. `node scripts/package-release.mjs` builds the archive from the clean checkout
    and prints its path and SHA-256.
-3. Rehearse: `groundworks homebrew publish --release <version> --archive <file>`
-   prints the plan. Install the rendered formula from a throwaway local tap and
-   run `brew test` and `brew audit --strict`. Keep `groundworks-nudge setup` out
-   of it: it replaces the installation you work with.
+3. Rehearse: `bash scripts/homebrew-trial.sh <archive>` installs, sets up, tests
+   and audits it through Homebrew without touching your own installation, and
+   `groundworks homebrew publish --release <version> --archive <archive>` prints
+   the plan.
 4. Push the annotated tag `v<version>` on that commit, then repeat the command
    with `--write`. It creates the release with `SHA256SUMS`, reads it back and
    updates the formula.

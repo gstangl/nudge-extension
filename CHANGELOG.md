@@ -21,7 +21,8 @@ was never released on its own.
   version a new one, so loading the extension from Homebrew's own folder would
   break with each upgrade. After `brew upgrade`, run `setup` again; until then
   the previous version keeps working and the command says so
-  (`test/homebrew-setup.mjs`). Safari still needs a clone.
+  (`test/homebrew-setup.mjs`). Coming from a clone, run the first setup as
+  `"$(brew --prefix)/bin/groundworks-nudge" setup`. Safari still needs a clone.
 - `groundworks-nudge --version` prints the product version.
 - The release archive is one `groundworks-nudge-<version>.tgz` with the bridge's
   locked dependency inside, built by `scripts/package-release.mjs`.

@@ -1,5 +1,5 @@
 // The Homebrew package end to end, without Homebrew: a staged package stands in
-// for a Cellar folder. Own HOME, store and side port 4825; no browser.
+// for a Cellar folder, with LICENSE moved out of it as Homebrew does. Own HOME, store and side port 4825; no browser.
 // Proves: setup moves the package to one stable folder, registers Chrome's host
 // for exactly that folder and runs the bridge from it; a newer package is
 // announced, then activated in place without leftovers; foreign folders and
@@ -29,19 +29,21 @@ const sha = value => crypto.createHash('sha256').update(value).digest('hex')
 
 // A later release: the same package with one changed, one new and one dropped file.
 function newer(from, to) {
-  fs.cpSync(from, to, { recursive: true })
+  fs.cpSync(path.dirname(from), path.dirname(to), { recursive: true })
   const manifest = path.join(to, 'extension/manifest.json')
   fs.writeFileSync(manifest, fs.readFileSync(manifest, 'utf8').replace(/"version_name": "[^"]+"/, '"version_name": "9.9.9"'))
   fs.writeFileSync(path.join(to, 'agent/added.mjs'), '// added\n')
   fs.rmSync(path.join(to, 'bridge/demo.html'))
   const list = path.join(to, 'RUNTIME-SHA256')
-  fs.writeFileSync(list, fs.readFileSync(list, 'utf8').split('\n').filter(line => !line.endsWith('  bridge/demo.html')).join('\n') + `${sha('// added\n')}  agent/added.mjs\n`)
+  fs.writeFileSync(list, fs.readFileSync(list, 'utf8').split('\n').filter(line => !line.endsWith('  bridge/demo.html'))
+    .map(line => line.endsWith('  extension/manifest.json') ? `${sha(fs.readFileSync(manifest))}  extension/manifest.json` : line).join('\n') + `${sha('// added\n')}  agent/added.mjs\n`)
 }
 
 try {
   if (listener()) fail(`port ${PORT} is in use`)
-  const one = path.join(staging, 'one'), two = path.join(staging, 'two')
+  const one = path.join(staging, 'one/libexec'), two = path.join(staging, 'two/libexec')
   stageRuntime({ out: path.relative(ROOT, one) })
+  fs.renameSync(path.join(one, 'LICENSE'), path.join(one, '../LICENSE'))
   newer(one, two)
   const version = JSON.parse(fs.readFileSync(path.join(one, 'extension/manifest.json'), 'utf8')).version_name
 
@@ -69,6 +71,11 @@ try {
   run(one, 'setup')
   if (listener() !== pid) fail('an unchanged setup must not restart the bridge')
   fs.writeFileSync(path.join(live, 'mine.txt'), 'keep')
+  const broken = path.join(staging, 'broken/libexec')
+  fs.cpSync(path.dirname(one), path.dirname(broken), { recursive: true })
+  fs.appendFileSync(path.join(broken, 'agent/runtime.mjs'), '// damaged\n')
+  const damaged = run(broken, 'setup')
+  if (damaged.status !== 1 || !damaged.stderr.includes('agent/runtime.mjs') || fs.readFileSync(path.join(live, 'agent/runtime.mjs'), 'utf8').includes('damaged') || listener() !== pid) fail('a damaged package must change nothing')
   const stale = run(two, 'status')
   if (!stale.stderr.includes('9.9.9 is installed') || JSON.parse(stale.stdout).app !== 'groundworks-nudge') fail('an upgrade must be announced while the old version keeps working')
   if (run(two, 'setup').status !== 0) fail('upgrading failed')
@@ -77,7 +84,7 @@ try {
   if (run(two, 'status').stderr) fail('after setup nothing is left to announce')
   if (fs.existsSync(path.join(live, 'bridge/demo.html')) || !fs.existsSync(path.join(live, 'agent/added.mjs'))) fail('the stable folder must match the new package')
   if (fs.readFileSync(path.join(live, 'mine.txt'), 'utf8') !== 'keep' || !fs.existsSync(path.join(live, 'bridge/native-host-wrapper.sh'))) fail('files outside the package must stay')
-  pass('an upgrade is announced, then replaces the old version in place')
+  pass('a damaged package changes nothing; an upgrade is announced, then replaces the old version in place')
 
   process.kill(next)
   for (let i = 0; i < 30 && listener(); i++) await new Promise(resolve => setTimeout(resolve, 100))

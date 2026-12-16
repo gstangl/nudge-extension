@@ -53,9 +53,11 @@ Chrome must load that folder, never one inside Homebrew's directories: Chrome
 ties the extension to its folder, and Homebrew replaces the folder with every
 version. Continue with [Check that it works](#5-check-that-it-works).
 
-Coming from a clone: run the same two commands, load the new folder and remove
-the older Groundworks Nudge card. Prompts in the store stay. Coming back: run
-the clone's `./agent/setup-agent.sh` and `./bridge/install-native-host.sh`.
+**Coming from a clone:** your shell still finds the clone's command first, so run
+the first setup by its full path: `"$(brew --prefix)/bin/groundworks-nudge" setup`.
+It takes over the command. Load the new folder and remove the older Groundworks
+Nudge card. Prompts in the store stay. To go back, run the clone's
+`./agent/setup-agent.sh` and `./bridge/install-native-host.sh`.
 
 **Update:** `brew upgrade groundworks-nudge && groundworks-nudge setup`. Until
 `setup` ran, the previous version stays active and the command says so. Invoke
