@@ -194,6 +194,8 @@ separate installation gate, not proven by dragging this in-page toolbar.
   the icon or P show the toolbar without switching Nudge off. Run after any
   change to the declared send, the payload, the page context, the status
   report or the toolbar toggle.
+  U11: switched off in another tab, a quiet page stays ready, sends, and shows
+  none of Nudge's tools; a page that is not quiet stays off.
 - `node test/amend.mjs` — **Suite N (Amend)**, side port 4788: append-only
   follow-ups to an open nudge — original immutable + inbox mirror, order,
   resolved refuses (409), a REAL watcher re-wakes on the amendment, and the
