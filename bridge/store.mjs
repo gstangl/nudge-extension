@@ -13,6 +13,7 @@ import path from 'node:path'
 import crypto from 'node:crypto'
 import { validateImage } from './images.mjs'
 import { resolveStoreDir } from '../agent/runtime.mjs'
+import { matchesThread } from '../agent/t3-status.mjs'
 
 // GLOBAL, one truth for every agent runtime and every project. Existing
 // ~/.claude/nudge installations remain valid; fresh installations use ~/.nudge.
@@ -420,7 +421,7 @@ export function markPickedUp(id, session, reader) {
   if (!pin) return { error: 'not_found' }
   if (pin.status !== 'open') return { error: 'resolved' }
   const by = cap(session, 128)
-  if (pin.owner?.session && pin.owner.session !== by) return { error: 'not_owner' }
+  if ((pin.owner?.session && pin.owner.session !== by) || !matchesThread(pin, reader?.threadKey)) return { error: 'not_owner' }
   if (pin.pickedUpAt) return { pin, changed: false }
   // Only the bridge can identify the first reader of an offline submission.
   // Never accept labels or thread links from the pickup request itself.

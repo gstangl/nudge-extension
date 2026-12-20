@@ -19,7 +19,7 @@ import {
   resolveWake,
   wakeText,
 } from '../agent/runtime.mjs'
-import { readThread } from '../agent/t3-status.mjs'
+import { matchesThread, readThread, threadKey } from '../agent/t3-status.mjs'
 import { createCodexWake } from '../agent/codex-wake.mjs'
 
 const STORE_DIR = resolveStoreDir()
@@ -105,6 +105,7 @@ function scanWithdrawn() {
 // session-level owner (offline arrival, pid-keyed agent) falls back to the old
 // global gate (the owner watcher wakes). 2026-07-07.
 const MY_SESSION = resolveAgentId()
+const MY_THREAD = threadKey(process.env.T3CODE_THREAD_ID)
 function ownsPreview(url) {
   if (previewHosts === null) return true
   try { return previewHosts.includes(previewHost(url)) } catch { return false }
@@ -116,7 +117,7 @@ function scanPins(pins) {
     // must still wake too — 2026-07-04 lesson)
     const lastAmend = p.amendments?.length ? p.amendments[p.amendments.length - 1] : null
     const key = p.id + (p.createdAt || '') + (lastAmend?.at || '')
-    if (p.status !== 'open' || seen.has(key)) continue
+    if (p.status !== 'open' || seen.has(key) || p.ownerUnavailable || !matchesThread(p, MY_THREAD)) continue
     const isAmendWake = seenId.has(p.id) // known id, new key -> the user appended a follow-up
     seen.add(key); seenId.add(p.id)
     const mine = !!(p.owner?.session && MY_SESSION && p.owner.session === MY_SESSION)

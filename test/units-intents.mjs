@@ -327,13 +327,28 @@ try {
     if (!resolved.pickedUpAt || resolved.agent !== pull.label || resolved.thread?.href !== thread.href) fail('U10 the first reader must survive a host switch and resolution')
     else pass('U10 offline orders retain the original reader when the next recipient changes')
     const replacement = { ...thread, href: thread.href.slice(0, -1) + '2' }
-    await post('/agent/heartbeat', { ...pull, thread: replacement })
+    await post('/agent/heartbeat', { ...pull, thread: replacement, label: 'New thread', wake: 'push', pid: 103, since: 3 })
     await select(pull.session)
     await p10.waitForFunction(href => window.__status.thread?.href === href, replacement.href)
     const switched = await p10.evaluate(() => window.__status)
     if (switched.nudges.some(n => [offline.id, pin.id].includes(n.id) && n.thread)) fail('U10 reusing an agent id must not change earlier orders to a different thread')
-    else pass('U10 reused session names cannot retarget earlier orders')
+    const old = switched.nudges.find(n => n.id === pin.id)
+    if (old?.state !== 'waiting' || old.agent !== pull.label) fail('U10 reused session must not lend its wake mode')
+    const foreign = await post(`/comments/${pin.id}/picked-up`, { session: pull.session })
+    if (foreign.status !== 409) fail('U10 a replacement thread cannot acknowledge the original order')
+    const show = async t => {
+      const cli = spawn(process.execPath, [path.join(HERE, '../agent/groundworks-nudge.mjs'), 'show', pin.id, '--agent-id', pull.session], {
+        env: { ...process.env, NUDGE_PORT: String(PORT), NUDGE_STORE: STORE, T3CODE_THREAD_ID: t.href.split('/').at(-1) }, stdio: 'ignore',
+      })
+      if (await new Promise(done => cli.on('exit', done)) !== 0) fail('U10 show failed')
+    }
+    await show(replacement)
+    if (readPins().find(n => n.id === pin.id)?.pickedUpAt) fail('U10 the wrong CLI reader must leave the order unread')
+    pull.since = 4
     await post('/agent/heartbeat', pull)
+    await show(thread)
+    if (!readPins().find(n => n.id === pin.id)?.pickedUpAt) fail('U10 the original reader must still be able to acknowledge its order')
+    else pass('U10 reused agent IDs cannot inherit activity, wake mode or acknowledgement')
     await p10.waitForFunction(id => !!window.__status.nudges.find(n => n.id === id)?.thread, pin.id)
     await post('/agent/heartbeat', { ...pull, hosts: ['other.localhost:3010'] })
     await p10.waitForFunction(id => window.__status.nudges.find(n => n.id === id)?.thread === null, pin.id)

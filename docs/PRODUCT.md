@@ -154,6 +154,8 @@ in Chromium; it is not a blanket Safari acceptance claim:
   An initially unassigned order keeps its first identified reader. If
   the reader is unknown, the page reports pickup without a name. An order
   with no thread identity remains unlinked even when its agent ID is reused.
+  For a thread-bound order, a new thread with the same agent ID cannot
+  supply a wake mode or confirm a pickup. The original thread can resume.
   No chat messages, titles or request contents are forwarded by this integration.
 - **Parallel sessions coexist, routed per localhost** (origin-aware, 2026-07-07;
   supersedes the old "one live-watch session at a time"). The bridge keeps a

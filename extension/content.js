@@ -1489,7 +1489,7 @@
   function declaredDelivery(pin) {
     const live = wsOk && agentLive && !(pin?.pickedUpAt && !pin.owner?.session)
     const watcher = wsOk && mode !== 'off' && (pin
-      ? pin.owner?.session && agents.find(agent => agent.session === pin.owner.session)
+      ? !pin.ownerUnavailable && pin.owner?.session && agents.find(agent => agent.session === pin.owner.session)
       : live && agents.find(agent => agent.owner))
     const agent = pin?.owner?.session ? splitLabel(pin.owner.label || 'Agent').name : live ? splitLabel(agentLabel || 'Agent').name : null
     const wake = pin?.owner?.session ? watcher?.wake ?? null : live ? agentWake : null

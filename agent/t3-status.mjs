@@ -13,6 +13,12 @@ export function threadKey(id) {
   return typeof id === 'string' && threadId.test(id) ? createHash('sha256').update(id.toLowerCase()).digest('hex') : null
 }
 
+// A thread-specific order cannot move to another thread that reuses the
+// agent ID. Unbound orders retain the original session-only semantics.
+export function matchesThread(pin, key) {
+  return !pin?.ownerThreadKey || pin.ownerThreadKey === key
+}
+
 // Keep the heartbeat payload bounded even if another sender supplies it.
 export function threadStatus(value) {
   if (!states.has(value?.state) || typeof value.href !== 'string' || !address.test(value.href)) return null

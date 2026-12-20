@@ -12,6 +12,7 @@ import {
 } from './runtime.mjs'
 import { ensureBridge } from '../bridge/lifecycle.mjs'
 import { discoverPreviews, previewHost } from './preview-hosts.mjs'
+import { matchesThread, threadKey } from './t3-status.mjs'
 import { canQueue, codexThread } from './codex-wake.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -161,12 +162,13 @@ function matchesPort(value, port) {
   } catch { return false }
 }
 
+const myThread = threadKey(process.env.T3CODE_THREAD_ID)
 function scopedPins(pins, { agentId, port, host, all, live }) {
   return pins.filter((pin) => {
     if (port && !matchesPort(pin.url, port)) return false
     if (host && hostOf(pin.url) !== host) return false
     if (all || !agentId) return true
-    return pin.owner?.session === agentId || (!pin.owner?.session && ownsOwnerless(pin.url, agentId, live))
+    return (pin.owner?.session === agentId && matchesThread(pin, myThread)) || (!pin.owner?.session && ownsOwnerless(pin.url, agentId, live))
   })
 }
 
@@ -207,10 +209,10 @@ const { options, positionals } = parseArgs(rawArgs)
 // "working". Best effort and bounded: reading never fails because of it, and an
 // older bridge without the route simply answers 404.
 async function markPickedUp(pins, agentId) {
-  await Promise.all(pins.filter(pin => pin.status === 'open').map(pin => request(`/comments/${pin.id}/picked-up`, {
+  await Promise.all(pins.filter(pin => pin.status === 'open' && matchesThread(pin, myThread)).map(pin => request(`/comments/${pin.id}/picked-up`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ session: agentId || '' }),
+    body: JSON.stringify({ session: agentId || '', ...(pin.ownerThreadKey ? { threadKey: myThread } : {}) }),
   }).catch(() => null)))
 }
 

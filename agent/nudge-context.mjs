@@ -15,6 +15,7 @@
 // roster membership, no output — full stop.
 import fs from 'node:fs'
 import path from 'node:path'
+import { matchesThread, threadKey } from './t3-status.mjs'
 import { resolveAgentId, resolveStoreDir } from './runtime.mjs'
 
 const PORT = Number(process.env.NUDGE_PORT || 4700)
@@ -70,7 +71,8 @@ const ownsHost = (host) => {
   return !!newest && agentKeyOf(newest) === myKey
 }
 // mine = stamped to me, OR ownerless (offline arrival) but on a host I own
-const pins = (store?.pins || []).filter(p => (p.owner?.session === mySession) || (!p.owner?.session && ownsHost(hostOf(p.url))))
+const myThread = threadKey(process.env.T3CODE_THREAD_ID)
+const pins = (store?.pins || []).filter(p => (p.owner?.session === mySession && matchesThread(p, myThread)) || (!p.owner?.session && ownsHost(hostOf(p.url))))
 if (selection && !ownsHost(hostOf(selection.url))) selection = null
 const newestPin = [...pins].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0]
 const selAt = selection ? Date.parse(selection.at) : 0

@@ -22,7 +22,7 @@ import { ORIGIN_OK, admissionError, readJsonBody } from './http-boundary.mjs'
 import { execFile } from 'node:child_process'
 import { previewHost } from '../agent/preview-hosts.mjs'
 
-import { threadKey, threadStatus } from '../agent/t3-status.mjs'
+import { matchesThread, threadKey, threadStatus } from '../agent/t3-status.mjs'
 
 const VERSION = '0.25.0'
 const PORT = Number(process.env.NUDGE_PORT || 4700)
@@ -209,7 +209,10 @@ function handle(req, res) {
     return readBody(req, res, (body) => {
       const session = typeof body?.session === 'string' ? body.session : ''
       const reader = session && freshAgents().find(a => a.session === session)
-      const r = store.markPickedUp(mpu[1], session, stamp(reader, hostOf(store.getPin(mpu[1])?.url)))
+      const pin = store.getPin(mpu[1])
+      const identity = stamp(reader, hostOf(pin?.url))
+      if (body?.threadKey && !matchesThread(pin, body.threadKey)) return json(res, 409, { error: 'not_owner' })
+      const r = store.markPickedUp(mpu[1], session, identity)
       if (r.pin) { if (r.changed) log(`picked up ${mpu[1]}`); return json(res, 200, { ok: true, pickedUpAt: r.pin.pickedUpAt }) }
       json(res, r.error === 'not_found' ? 404 : 409, { error: r.error })
     })
@@ -232,7 +235,7 @@ function handle(req, res) {
     // Withdrawal follows the original session, not today's host selection.
     // Legacy ownerless work has no unique recipient: its event/marker is still
     // delivered, but an acknowledgement must not invent one from the roster.
-    const owner = target?.owner?.session ? freshAgents().find(a => a.session === target.owner.session) : null
+    const owner = target?.owner?.session ? freshAgents().find(a => a.session === target.owner.session && matchesThread(target, a.threadKey)) : null
     const pin = store.deletePin(md[1])
     if (!pin) return json(res, 404, { error: 'not found' })
     // only an open nudge can be in flight; a resolved one is nobody's work
@@ -465,10 +468,13 @@ const snapshotFor = (host) => {
   const all = store.getPins()
   const open = all.filter(p => p.status === 'open')
   const done = all.filter(p => p.status !== 'open').slice(-40)
-  const threads = new Map(freshAgents().filter(a => a.session && a.thread && a.hosts?.includes(host)).map(a => [a.session, a]))
+  const sessions = new Map(freshAgents().filter(a => a.session).map(a => [a.session, a]))
   const pinForHost = (pin) => {
-    const watcher = threads.get(pin.owner?.session)
-    const thread = watcher && pin.ownerThreadKey === watcher.threadKey && hostOf(pin.url) === host ? watcher.thread : null
+    const watcher = sessions.get(pin.owner?.session)
+    if (!matchesThread(pin, watcher?.threadKey)) {
+      return { ...store.pinForClient(pin), afterEvidence: evidenceFor(pin), ownerUnavailable: true }
+    }
+    const thread = pin.ownerThreadKey && watcher?.hosts?.includes(host) && hostOf(pin.url) === host ? watcher.thread : null
     return { ...store.pinForClient(pin), afterEvidence: evidenceFor(pin), ...(thread ? { thread } : {}) }
   }
   return { type: 'pins', capabilities: { sourceBoundEvidence: 1, submissionIdempotency: 1 }, agentLive: !!owner, agentLabel: owner?.label || null, agentWake: owner?.wake || null, agents: agentsForClient(host), pins: [...open, ...done].map(pinForHost) }
