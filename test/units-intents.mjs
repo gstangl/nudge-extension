@@ -288,7 +288,8 @@ try {
   // U10: a pull order stays with its original session after a switch to push.
   {
     const host = `localhost:${PAGE}`
-    const pull = { label: 'Codex sandbox', session: 'units_pull', pid: 101, since: 1, wake: 'pull' }
+    const thread = { state: 'running', href: 'https://app.t3.codes/threads/123e4567-e89b-12d3-a456-426614174000/123e4567-e89b-12d3-a456-426614174001' }
+    const pull = { label: 'Codex sandbox', runtime: 'Codex', hosts: [host], thread, session: 'units_pull', pid: 101, since: 1, wake: 'pull' }
     const push = { label: 'Claude sandbox', session: 'units_push', pid: 102, since: 2, wake: 'push' }
     const post = (route, body) => fetch(`${B}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const select = session => post('/agent/owner', { host, session })
@@ -298,6 +299,7 @@ try {
     await select(pull.session)
     await p10.waitForFunction(() => window.__status?.agent === 'Codex sandbox')
     const before = await p10.evaluate(() => window.__status)
+    if (before.thread?.href !== thread.href || before.runtime !== 'Codex') fail('U10 missing scoped thread details')
     if (before.wake !== 'pull') fail(`U10: pull recipient was advertised as ${JSON.stringify(before.wake)}`)
     const count = readPins().length
     await p10.click('#pick-d')
@@ -311,6 +313,12 @@ try {
     const order = after.nudges.find(n => n.id === pin.id)
     if (after.wake !== 'push' || order?.state !== 'received' || order?.agent !== pull.label) fail(`U10: switching future sends relabelled the existing order: ${JSON.stringify(order)}`)
     else pass('U10 the page sees the wake mode of the next recipient and retains the original pull order')
+    if (after.thread || order?.thread?.href !== thread.href) fail('U10 thread must follow the order owner')
+    await post('/agent/heartbeat', { ...pull, thread: { ...thread, state: 'input' } })
+    await p10.waitForFunction(id => window.__status.nudges.find(n => n.id === id)?.thread?.state === 'input', pin.id)
+    await post('/agent/heartbeat', { ...pull, hosts: ['other.localhost:3010'] })
+    await p10.waitForFunction(id => window.__status.nudges.find(n => n.id === id)?.thread === null, pin.id)
+    pass('U10 activity changes reach only the owning preview and disappear on lost host claim')
   }
   // ---------- U11: switched off elsewhere, a quiet page keeps its own send ----------
   // Off is global. Clicking the icon in one tab, only to clear its toolbar away, used to cut the declared

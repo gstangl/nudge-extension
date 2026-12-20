@@ -22,7 +22,9 @@ import { ORIGIN_OK, admissionError, readJsonBody } from './http-boundary.mjs'
 import { execFile } from 'node:child_process'
 import { previewHost } from '../agent/preview-hosts.mjs'
 
-const VERSION = '0.24.0'
+import { threadStatus } from '../agent/t3-status.mjs'
+
+const VERSION = '0.25.0'
 const PORT = Number(process.env.NUDGE_PORT || 4700)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const log = (...a) => console.error('[nudge-bridge]', ...a)
@@ -129,6 +131,7 @@ function handle(req, res) {
         // the extension never claims an autonomous wake a session cannot do.
         wake: who.wake === 'push' ? 'push' : 'pull',
         hosts,
+        thread: threadStatus(who.thread),
         firstMsg: String(who.firstMsg || '').slice(0, 90) || null,
         lastSeen: Date.now(),
       })
@@ -342,7 +345,14 @@ function agentOwnsAnything(a) {
   const fallback = ownerForHost('') // '*' default or newest
   return !!fallback && agentKey(fallback) === k
 }
-const agentsForClient = (host) => { const o = ownerForHost(host); return freshAgents().map(a => ({ ...a, owner: o ? a.pid === o.pid : false })) }
+const agentsForClient = (host) => {
+  const owner = ownerForHost(host)
+  // Never publish thread links to a fallback host, a different preview or an unbound client.
+  return freshAgents().map(({ thread, ...a }) => ({
+    ...a, owner: !!owner && a.pid === owner.pid,
+    ...(thread && a.hosts?.includes(host) ? { thread } : {}),
+  }))
+}
 let lastBroadcastSig = '' // rosterSig() at the last snapshot push — compare against
 // THIS (not the tick start) so a session leaving the 12 s fresh window is caught
 const pushSnapshot = () => { lastBroadcastSig = rosterSig(); broadcastSnapshot() }

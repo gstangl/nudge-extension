@@ -1488,18 +1488,21 @@
   let lastStatus = ''
   function declaredDelivery(pin) {
     const live = wsOk && agentLive
-    if (!pin?.owner?.session) return { agent: live ? splitLabel(agentLabel || 'Agent').name : null, wake: live ? agentWake : null }
-    const watcher = wsOk ? agents.find(agent => agent.session === pin.owner.session) : null
-    return { agent: splitLabel(pin.owner.label || 'Agent').name, wake: watcher?.wake ?? null }
+    const watcher = wsOk && mode !== 'off' && (pin
+      ? pin.owner?.session && agents.find(agent => agent.session === pin.owner.session)
+      : live && agents.find(agent => agent.owner))
+    const agent = pin?.owner?.session ? splitLabel(pin.owner.label || 'Agent').name : live ? splitLabel(agentLabel || 'Agent').name : null
+    const wake = pin?.owner?.session ? watcher?.wake ?? null : live ? agentWake : null
+    return { agent, wake, runtime: watcher?.runtime ?? null, thread: watcher?.thread ?? null }
   }
   function declaredStatus() {
     const route = declaredDelivery()
     const nudges = allPins.filter(p => p.units?.length && samePage(p.url) && (p.status === 'open' || p.status === 'resolved')).slice(-20).map(p => {
-      const { agent, wake } = declaredDelivery(p)
+      const { agent, wake, thread } = declaredDelivery(p)
       return {
         id: p.id, label: numOf(p), intent: p.intent || null, text: p.text || '', units: p.units.map(u => ({ id: u.id, label: u.label })),
         createdAt: p.createdAt, resolvedAt: p.resolvedAt || null, pickedUpAt: p.pickedUpAt || null, amendments: p.amendments?.length || 0,
-        agent, state: p.status === 'resolved' ? 'done' : wake === 'push' ? 'working' : wake === 'pull' ? 'received' : 'waiting',
+        agent, thread, state: p.status === 'resolved' ? 'done' : wake === 'push' ? 'working' : wake === 'pull' ? 'received' : 'waiting',
       }
     })
     // `source` once said whether this tab was registered, without which no send

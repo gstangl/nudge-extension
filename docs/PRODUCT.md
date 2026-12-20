@@ -146,6 +146,12 @@ in Chromium; it is not a blanket Safari acceptance claim:
   is unavailable, even when the host is assigned to another session.
   When that session reads the order (`show`, `context`), the page also learns
   that it was picked up (`pickedUpAt`); the state words keep their meaning.
+  On a verified preview, the page also receives the runtime and optional
+  T3 thread link and activity. An input request belongs to a thread, not
+  necessarily to a specific order. Switching from thread A to B changes
+  the destination for new sends, never an existing order's thread. Missing
+  or failed lookups, an offline owner and unclaimed hosts omit thread data.
+  No chat messages, titles or request contents are forwarded.
 - **Parallel sessions coexist, routed per localhost** (origin-aware, 2026-07-07;
   supersedes the old "one live-watch session at a time"). The bridge keeps a
   roster of armed sessions; each localhost is owned by one agent — assigned in

@@ -7,6 +7,12 @@ bump lands here in the same change — no silent releases.
 
 The changelog is English throughout.
 
+## 1.0.0-beta.12 · Bridge 0.25.0 — Unreleased
+
+- Scoped watchers in T3 Code can show thread activity, requests for input
+  and a link on declared controls. Only the matching preview gets the link.
+  Set `NUDGE_T3_STATUS=0` before arming to opt out. Other runtimes need no CLI.
+
 ## 1.0.0-beta.11 · Bridge 0.24.0 — 2026-12-16 (Codex wakes, Homebrew)
 
 Chrome numeric build: `1.0.0.12`; displayed version: `1.0.0-beta.11`. The first

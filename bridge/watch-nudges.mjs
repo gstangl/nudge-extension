@@ -19,6 +19,7 @@ import {
   resolveWake,
   wakeText,
 } from '../agent/runtime.mjs'
+import { readThread } from '../agent/t3-status.mjs'
 import { createCodexWake } from '../agent/codex-wake.mjs'
 
 const STORE_DIR = resolveStoreDir()
@@ -255,6 +256,17 @@ else if (scopedProject) {
   setInterval(refreshHosts, DISCOVERY_MS)
 }
 if (scopedProject || explicitHost) IDENTITY.hosts = previewHosts
+// Sample activity independently from heartbeats. One outstanding request at most,
+// even if the T3 service stalls. A failed sample clears the previous status.
+if (process.env.T3CODE_THREAD_ID && process.env.NUDGE_T3_STATUS !== '0' && (scopedProject || explicitHost)) {
+  const updateThread = async () => {
+    IDENTITY.thread = previewHosts?.length ? await readThread(process.env.T3CODE_THREAD_ID) : null
+    const active = IDENTITY.thread && IDENTITY.thread.state !== 'idle'
+    setTimeout(updateThread, active ? 4000 : 12000).unref()
+  }
+  void updateThread()
+}
+
 function heartbeat() {
   fetch(`http://127.0.0.1:${PORT}/agent/heartbeat`, {
     method: 'POST',
