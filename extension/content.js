@@ -1487,13 +1487,16 @@
   // `groundworks-nudge:status-request` (it mounted after the last report).
   let lastStatus = ''
   function declaredDelivery(pin) {
-    const live = wsOk && agentLive
+    const live = wsOk && agentLive && !(pin?.pickedUpAt && !pin.owner?.session)
     const watcher = wsOk && mode !== 'off' && (pin
       ? pin.owner?.session && agents.find(agent => agent.session === pin.owner.session)
       : live && agents.find(agent => agent.owner))
     const agent = pin?.owner?.session ? splitLabel(pin.owner.label || 'Agent').name : live ? splitLabel(agentLabel || 'Agent').name : null
     const wake = pin?.owner?.session ? watcher?.wake ?? null : live ? agentWake : null
-    return { agent, wake, runtime: watcher?.runtime ?? null, thread: watcher?.thread ?? null }
+    // The bridge matches an order to both its original session and its T3
+    // thread. Reusing the same agent id in a new thread must not retarget it.
+    const thread = pin ? watcher && pin.thread : watcher?.thread
+    return { agent, wake, runtime: watcher?.runtime ?? null, thread: thread || null }
   }
   function declaredStatus() {
     const route = declaredDelivery()
@@ -1604,7 +1607,7 @@
   let statusSeeded = false
   // screenshots are data-URLs of megabyte size — the session snapshot keeps the
   // list WITHOUT them (it only feeds badge, dots and History until the WS answers)
-  const stripShots = ({ screenshot, screenshotAfter, browserSource, afterBrowserSource, ...p }) => p
+  const stripShots = ({ screenshot, screenshotAfter, browserSource, afterBrowserSource, thread, ...p }) => p
   function acceptPins(all) {
     allPins = all
     pinCache = all.slice(-150).map(stripShots)
@@ -2344,7 +2347,7 @@
         // while the tab reloads) must not turn into the remembered position
         pill: pillWant,
         queue: { open: queue.classList.contains('on'), expanded: [...qExpanded], amend: [...qAmendDraft] },
-        pins: pinCache, agent: { live: agentLive, label: agentLabel, wake: agentWake, list: agents },
+        pins: pinCache, agent: { live: agentLive, label: agentLabel, wake: agentWake, list: agents.map(({ thread, ...agent }) => agent) },
       }))
       return true
     } catch { return false } // caller must not send without durable retry state

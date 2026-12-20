@@ -151,7 +151,10 @@ in Chromium; it is not a blanket Safari acceptance claim:
   necessarily to a specific order. Switching from thread A to B changes
   the destination for new sends, never an existing order's thread. Missing
   or failed lookups, an offline owner and unclaimed hosts omit thread data.
-  No chat messages, titles or request contents are forwarded.
+  An initially unassigned order keeps its first identified reader. If
+  the reader is unknown, the page reports pickup without a name. An order
+  with no thread identity remains unlinked even when its agent ID is reused.
+  No chat messages, titles or request contents are forwarded by this integration.
 - **Parallel sessions coexist, routed per localhost** (origin-aware, 2026-07-07;
   supersedes the old "one live-watch session at a time"). The bridge keeps a
   roster of armed sessions; each localhost is owned by one agent — assigned in

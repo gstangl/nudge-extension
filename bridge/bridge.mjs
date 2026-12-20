@@ -22,7 +22,7 @@ import { ORIGIN_OK, admissionError, readJsonBody } from './http-boundary.mjs'
 import { execFile } from 'node:child_process'
 import { previewHost } from '../agent/preview-hosts.mjs'
 
-import { threadStatus } from '../agent/t3-status.mjs'
+import { threadKey, threadStatus } from '../agent/t3-status.mjs'
 
 const VERSION = '0.25.0'
 const PORT = Number(process.env.NUDGE_PORT || 4700)
@@ -118,6 +118,9 @@ function handle(req, res) {
           return previewHost(`http://${host}`)
         }))] } catch { return json(res, 400, { error: 'invalid local app host' }) }
       } else hosts = existing?.pid === who.pid ? existing.hosts : null
+      const thread = threadStatus(who.thread)
+      const activeKey = threadKey(thread?.href.split('/').at(-1))
+      const originalKey = threadKey(who.threadId) || activeKey
       roster.set(key, {
         label: String(who.label || '?').slice(0, 60), pid: who.pid, since: who.since,
         session: who.session ? String(who.session).slice(0, 128) : null,
@@ -131,7 +134,7 @@ function handle(req, res) {
         // the extension never claims an autonomous wake a session cannot do.
         wake: who.wake === 'push' ? 'push' : 'pull',
         hosts,
-        thread: threadStatus(who.thread),
+        thread: activeKey === originalKey ? thread : null, threadKey: originalKey,
         firstMsg: String(who.firstMsg || '').slice(0, 90) || null,
         lastSeen: Date.now(),
       })
@@ -204,7 +207,9 @@ function handle(req, res) {
   const mpu = url.pathname.match(/^\/comments\/((?:pin|nudge)_\d+)\/picked-up$/)
   if (req.method === 'POST' && mpu)
     return readBody(req, res, (body) => {
-      const r = store.markPickedUp(mpu[1], typeof body?.session === 'string' ? body.session : '')
+      const session = typeof body?.session === 'string' ? body.session : ''
+      const reader = session && freshAgents().find(a => a.session === session)
+      const r = store.markPickedUp(mpu[1], session, stamp(reader, hostOf(store.getPin(mpu[1])?.url)))
       if (r.pin) { if (r.changed) log(`picked up ${mpu[1]}`); return json(res, 200, { ok: true, pickedUpAt: r.pin.pickedUpAt }) }
       json(res, r.error === 'not_found' ? 404 : 409, { error: r.error })
     })
@@ -336,7 +341,10 @@ function ownerForHost(host) {
   return legacy.length ? legacy.reduce((a, b) => (b.since >= a.since ? b : a)) : null
 }
 // provenance stamp for a nudge on a given host — immutable once written onto a pin
-const ownerStamp = (host) => { const o = ownerForHost(host); return o ? { label: o.label, session: o.session } : null }
+const stamp = (agent, host) => agent ? {
+  label: agent.label, session: agent.session, threadKey: agent.hosts?.includes(host) ? agent.threadKey : null,
+} : null
+const ownerStamp = (host) => stamp(ownerForHost(host), host)
 // does this agent own at least one host (explicit pick, '*' default, or the newest fallback)?
 function agentOwnsAnything(a) {
   const k = agentKey(a)
@@ -348,8 +356,8 @@ function agentOwnsAnything(a) {
 const agentsForClient = (host) => {
   const owner = ownerForHost(host)
   // Never publish thread links to a fallback host, a different preview or an unbound client.
-  return freshAgents().map(({ thread, ...a }) => ({
-    ...a, owner: !!owner && a.pid === owner.pid,
+  return freshAgents().map(({ thread, threadKey, ...a }) => ({
+    ...a, owner: !!owner && agentKey(a) === agentKey(owner),
     ...(thread && a.hosts?.includes(host) ? { thread } : {}),
   }))
 }
@@ -457,7 +465,13 @@ const snapshotFor = (host) => {
   const all = store.getPins()
   const open = all.filter(p => p.status === 'open')
   const done = all.filter(p => p.status !== 'open').slice(-40)
-  return { type: 'pins', capabilities: { sourceBoundEvidence: 1, submissionIdempotency: 1 }, agentLive: !!owner, agentLabel: owner?.label || null, agentWake: owner?.wake || null, agents: agentsForClient(host), pins: [...open, ...done].map(pin => ({ ...store.pinForClient(pin), afterEvidence: evidenceFor(pin) })) }
+  const threads = new Map(freshAgents().filter(a => a.session && a.thread && a.hosts?.includes(host)).map(a => [a.session, a]))
+  const pinForHost = (pin) => {
+    const watcher = threads.get(pin.owner?.session)
+    const thread = watcher && pin.ownerThreadKey === watcher.threadKey && hostOf(pin.url) === host ? watcher.thread : null
+    return { ...store.pinForClient(pin), afterEvidence: evidenceFor(pin), ...(thread ? { thread } : {}) }
+  }
+  return { type: 'pins', capabilities: { sourceBoundEvidence: 1, submissionIdempotency: 1 }, agentLive: !!owner, agentLabel: owner?.label || null, agentWake: owner?.wake || null, agents: agentsForClient(host), pins: [...open, ...done].map(pinForHost) }
 }
 const broadcastSnapshot = () => { for (const c of wss.clients) if (c.readyState === 1) c.send(JSON.stringify(snapshotFor(hostOf(c.meta?.url || '')))) }
 const WS_PING = Number(process.env.NUDGE_WS_PING || 30_000)

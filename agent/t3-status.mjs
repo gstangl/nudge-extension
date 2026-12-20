@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 
@@ -5,6 +6,12 @@ const uuid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}'
 const threadId = new RegExp('^' + uuid + '$', 'i')
 const address = new RegExp('^https://app\\.t3\\.codes/threads/' + uuid + '/(' + uuid + ')$', 'i')
 const states = new Set(['input', 'waiting', 'running', 'queued', 'idle', 'failed', 'interrupted'])
+
+// Bind the original thread even before the first status lookup returns.
+// The store needs only an equality check, never a launch URL or activity.
+export function threadKey(id) {
+  return typeof id === 'string' && threadId.test(id) ? createHash('sha256').update(id.toLowerCase()).digest('hex') : null
+}
 
 // Keep the heartbeat payload bounded even if another sender supplies it.
 export function threadStatus(value) {

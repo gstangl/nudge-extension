@@ -347,6 +347,7 @@ export function addPin(payload, owner, receipt = null) {
     // Immutable: a later owner switch never relabels an existing nudge —
     // provenance stays put (2026-07-05: "so that it is preserved").
     owner: sanitizeOwner(owner),
+    ...(owner?.threadKey ? { ownerThreadKey: owner.threadKey } : {}),
     browserSource: sanitizeBrowserSource(payload.browserSource),
     selectionGeneration: token(payload.selectionGeneration),
     submissionId: token(payload.submissionId),
@@ -401,9 +402,8 @@ export function resolvePin(id, ownerFallback) {
   if (!pin) return null
   pin.status = 'resolved'
   pin.resolvedAt = new Date().toISOString()
-  // attribute done work: if the nudge arrived with no agent on channel, stamp
-  // the session that resolved it — a done row always names WHO handled it
-  if (!pin.owner) pin.owner = sanitizeOwner(ownerFallback)
+  // Never attribute an earlier, anonymous pickup to today's host selection.
+  if (!pin.owner && !pin.pickedUpAt) pin.owner = sanitizeOwner(ownerFallback)
   persist()
   emit('resolved', pin) // notify first, mirror after
   writeInboxMirror(pin)
@@ -415,13 +415,19 @@ export function resolvePin(id, ownerFallback) {
 // live agent apart from one the agent had read: both said working. Set once, by the session
 // that owns the nudge (an ownerless nudge by whoever reads it); additive field,
 // so pages and stores that predate it keep their meaning.
-export function markPickedUp(id, session) {
+export function markPickedUp(id, session, reader) {
   const pin = getPin(id)
   if (!pin) return { error: 'not_found' }
   if (pin.status !== 'open') return { error: 'resolved' }
   const by = cap(session, 128)
   if (pin.owner?.session && pin.owner.session !== by) return { error: 'not_owner' }
   if (pin.pickedUpAt) return { pin, changed: false }
+  // Only the bridge can identify the first reader of an offline submission.
+  // Never accept labels or thread links from the pickup request itself.
+  if (!pin.owner && by && reader?.session === by) {
+    pin.owner = sanitizeOwner(reader)
+    if (reader.threadKey) pin.ownerThreadKey = reader.threadKey
+  }
   pin.pickedUpAt = new Date().toISOString()
   persist()
   emit('picked-up', pin)

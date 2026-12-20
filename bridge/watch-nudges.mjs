@@ -259,6 +259,7 @@ if (scopedProject || explicitHost) IDENTITY.hosts = previewHosts
 // Sample activity independently from heartbeats. One outstanding request at most,
 // even if the T3 service stalls. A failed sample clears the previous status.
 if (process.env.T3CODE_THREAD_ID && process.env.NUDGE_T3_STATUS !== '0' && (scopedProject || explicitHost)) {
+  IDENTITY.threadId = process.env.T3CODE_THREAD_ID
   const updateThread = async () => {
     IDENTITY.thread = previewHosts?.length ? await readThread(process.env.T3CODE_THREAD_ID) : null
     const active = IDENTITY.thread && IDENTITY.thread.state !== 'idle'
