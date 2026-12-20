@@ -7,7 +7,9 @@ bump lands here in the same change — no silent releases.
 
 The changelog is English throughout.
 
-## 1.0.0-beta.12 · Bridge 0.25.0 — Unreleased
+## 1.0.0-beta.12 · Bridge 0.25.0 — 2026-12-20 (T3 thread status)
+
+Chrome numeric build: `1.0.0.13`; displayed version: `1.0.0-beta.12`.
 
 - Scoped watchers in T3 Code can show thread activity, requests for input
   and a link on declared controls. Only the matching preview gets the link.
