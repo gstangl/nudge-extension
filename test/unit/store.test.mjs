@@ -377,8 +377,25 @@ describe('store.mjs — pickup (the agent read an open nudge)', () => {
     expect(store.markPickedUp(owned.id, 's1').error).toBe('resolved')
     expect(store.markPickedUp('nudge_999999', 's1').error).toBe('not_found')
   })
+  it('checks a thread-bound pickup even when the session id is reused', () => {
+    const owner = { label: 'First', session: 'shared', threadKey: 'first' }
+    const pin = store.addPin({ text: 'first only' }, owner)
+    expect(store.markPickedUp(pin.id, owner.session, { ...owner, threadKey: 'other' }).error).toBe('not_owner')
+    expect(store.markPickedUp(pin.id, owner.session).error).toBe('not_owner')
+    expect(store.markPickedUp(pin.id, owner.session, owner).changed).toBe(true)
+  })
   it('lets any reader pick up an ownerless nudge', () => {
     const orphan = store.addPin({ text: 'offline arrival' }, null)
     expect(store.markPickedUp(orphan.id, '').changed).toBe(true)
+    expect(store.resolvePin(orphan.id, { label: 'Later', session: 's2' }).owner).toBeNull()
+  })
+  it('attributes an offline order to its first identified reader, never a later destination', () => {
+    const pin = store.addPin({ text: 'offline arrival' }, null)
+    const reader = { label: 'Original', session: 's1', threadKey: 'key' }
+    store.markPickedUp(pin.id, 's1', reader)
+    const done = store.resolvePin(pin.id, { label: 'Later', session: 's2' })
+    expect(done.owner).toEqual({ label: 'Original', session: 's1' })
+    expect(done.ownerThreadKey).toBe('key')
+    expect(store.pinForClient(done)).not.toHaveProperty('ownerThreadKey')
   })
 })

@@ -288,16 +288,23 @@ try {
   // U10: a pull order stays with its original session after a switch to push.
   {
     const host = `localhost:${PAGE}`
-    const pull = { label: 'Codex sandbox', session: 'units_pull', pid: 101, since: 1, wake: 'pull' }
+    const thread = { state: 'running', href: 'https://app.t3.codes/threads/123e4567-e89b-12d3-a456-426614174000/123e4567-e89b-12d3-a456-426614174001' }
+    const pull = { label: 'Codex sandbox', runtime: 'Codex', hosts: [host], thread, session: 'units_pull', pid: 101, since: 1, wake: 'pull' }
     const push = { label: 'Claude sandbox', session: 'units_push', pid: 102, since: 2, wake: 'push' }
     const post = (route, body) => fetch(`${B}${route}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
     const select = session => post('/agent/owner', { host, session })
     const p10 = await ctx.newPage()
     await p10.goto(`http://${host}/?u10`, { waitUntil: 'domcontentloaded' })
+    const offline = await (await post('/comments', {
+      url: p10.url(), text: 'offline choice', units: [{ kind: 'sandbox-variant', id: 'sbx:offline/a', label: 'A' }], intent: { id: 'round', label: 'Develop' },
+    })).json()
+    if (!offline.id || readPins().find(n => n.id === offline.id)?.owner) throw new Error('U10 expected an unassigned offline order')
     await post('/agent/heartbeat', pull)
     await select(pull.session)
+    await post(`/comments/${offline.id}/picked-up`, { session: pull.session })
     await p10.waitForFunction(() => window.__status?.agent === 'Codex sandbox')
     const before = await p10.evaluate(() => window.__status)
+    if (before.thread?.href !== thread.href || before.runtime !== 'Codex') fail('U10 missing scoped thread details')
     if (before.wake !== 'pull') fail(`U10: pull recipient was advertised as ${JSON.stringify(before.wake)}`)
     const count = readPins().length
     await p10.click('#pick-d')
@@ -311,6 +318,41 @@ try {
     const order = after.nudges.find(n => n.id === pin.id)
     if (after.wake !== 'push' || order?.state !== 'received' || order?.agent !== pull.label) fail(`U10: switching future sends relabelled the existing order: ${JSON.stringify(order)}`)
     else pass('U10 the page sees the wake mode of the next recipient and retains the original pull order')
+    if (after.thread || order?.thread?.href !== thread.href) fail('U10 thread must follow the order owner')
+    await post('/agent/heartbeat', { ...pull, thread: { ...thread, state: 'input' } })
+    await p10.waitForFunction(id => window.__status.nudges.find(n => n.id === id)?.thread?.state === 'input', pin.id)
+    await post(`/comments/${offline.id}/resolve`, {})
+    await p10.waitForFunction(id => window.__status.nudges.find(n => n.id === id)?.state === 'done', offline.id)
+    const resolved = await p10.evaluate(id => window.__status.nudges.find(n => n.id === id), offline.id)
+    if (!resolved.pickedUpAt || resolved.agent !== pull.label || resolved.thread?.href !== thread.href) fail('U10 the first reader must survive a host switch and resolution')
+    else pass('U10 offline orders retain the original reader when the next recipient changes')
+    const replacement = { ...thread, href: thread.href.slice(0, -1) + '2' }
+    await post('/agent/heartbeat', { ...pull, thread: replacement, label: 'New thread', wake: 'push', pid: 103, since: 3 })
+    await select(pull.session)
+    await p10.waitForFunction(href => window.__status.thread?.href === href, replacement.href)
+    const switched = await p10.evaluate(() => window.__status)
+    if (switched.nudges.some(n => [offline.id, pin.id].includes(n.id) && n.thread)) fail('U10 reusing an agent id must not change earlier orders to a different thread')
+    const old = switched.nudges.find(n => n.id === pin.id)
+    if (old?.state !== 'waiting' || old.agent !== pull.label) fail('U10 reused session must not lend its wake mode')
+    const foreign = await post(`/comments/${pin.id}/picked-up`, { session: pull.session })
+    if (foreign.status !== 409) fail('U10 a replacement thread cannot acknowledge the original order')
+    const show = async t => {
+      const cli = spawn(process.execPath, [path.join(HERE, '../agent/groundworks-nudge.mjs'), 'show', pin.id, '--agent-id', pull.session], {
+        env: { ...process.env, NUDGE_PORT: String(PORT), NUDGE_STORE: STORE, T3CODE_THREAD_ID: t.href.split('/').at(-1) }, stdio: 'ignore',
+      })
+      if (await new Promise(done => cli.on('exit', done)) !== 0) fail('U10 show failed')
+    }
+    await show(replacement)
+    if (readPins().find(n => n.id === pin.id)?.pickedUpAt) fail('U10 the wrong CLI reader must leave the order unread')
+    pull.since = 4
+    await post('/agent/heartbeat', pull)
+    await show(thread)
+    if (!readPins().find(n => n.id === pin.id)?.pickedUpAt) fail('U10 the original reader must still be able to acknowledge its order')
+    else pass('U10 reused agent IDs cannot inherit activity, wake mode or acknowledgement')
+    await p10.waitForFunction(id => !!window.__status.nudges.find(n => n.id === id)?.thread, pin.id)
+    await post('/agent/heartbeat', { ...pull, hosts: ['other.localhost:3010'] })
+    await p10.waitForFunction(id => window.__status.nudges.find(n => n.id === id)?.thread === null, pin.id)
+    pass('U10 activity changes reach only the owning preview and disappear on lost host claim')
   }
   // ---------- U11: switched off elsewhere, a quiet page keeps its own send ----------
   // Off is global. Clicking the icon in one tab, only to clear its toolbar away, used to cut the declared
