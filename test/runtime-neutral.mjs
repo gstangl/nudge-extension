@@ -63,10 +63,11 @@ try {
   }
   pass('status check observes the real bridge and current session without asserting a browser installation')
 
+  const fullPrompt = 'Tighten this spacing. ' + 'Keep the rest of the card. '.repeat(12) + 'Full-order fixture ending.'
   const created = await (await fetch(`${BASE}/comments`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ text: 'Tighten this spacing', url: 'http://localhost:5175/card', target: { selector: '.card', innerText: 'Card' } }),
+    body: JSON.stringify({ text: fullPrompt, url: 'http://localhost:5175/card', target: { selector: '.card', innerText: 'Card' } }),
   })).json()
   if (created.id !== 'nudge_1') fail(`unexpected id ${created.id}`)
 
@@ -74,10 +75,6 @@ try {
   if (queue.store !== STORE || queue.open.length !== 1) fail('CLI did not read the bridge-reported shared store')
   if (queue.open[0].owner?.session !== AGENT_ID) fail('created nudge lost its full Codex owner id')
   pass('CLI reads the shared store and scopes the queue to the Codex owner and port')
-
-  const shown = JSON.parse(run(['show', '#1']))
-  if (shown.id !== created.id || shown.target?.selector !== '.card') fail('pill reference did not resolve to the open nudge')
-  pass('open pill reference resolves to full browser context')
 
   const foreignHook = execFileSync('node', [HOOK], {
     env: { ...ENV, CODEX_THREAD_ID: 'foreign-thread' },
@@ -89,8 +86,23 @@ try {
     input: JSON.stringify({ prompt: 'Nudge 1' }), encoding: 'utf8', timeout: 5000,
   }).trim()
   const hookContext = JSON.parse(ownHook).hookSpecificOutput?.additionalContext || ''
-  if (!hookContext.includes('REFERENCED nudge_1') || !hookContext.includes(STORE)) fail('armed Codex hook did not receive the referenced shared context')
+  if (!hookContext.includes('REFERENCED nudge_1')) fail('armed Codex hook did not receive the referenced shared context')
   pass('hook opt-in stays silent for foreign Codex sessions and works for the armed one')
+  const readStored = (id = created.id) => JSON.parse(fs.readFileSync(path.join(STORE, 'store.json'), 'utf8')).pins.find(pin => pin.id === id)
+  const referenceBlock = hookContext.split('REFERENCED nudge_1').at(-1).split('\nOpen nudges')[0]
+  const instruction = referenceBlock.match(/`groundworks-nudge show (nudge_\d+)`/)
+  if (instruction?.[1] !== created.id || referenceBlock.includes(path.join(STORE, 'inbox'))) {
+    fail('the hook must point to the pickup-aware show command for the exact stored id')
+  }
+  if (hookContext.includes('Full-order fixture ending.') || readStored().pickedUpAt) fail('the hook preview unexpectedly read or acknowledged the full order')
+  const shown = JSON.parse(run(['show', instruction[1]], { CODEX_THREAD_ID: AGENT_ID }))
+  const pickedUpAt = readStored().pickedUpAt
+  if (shown.id !== created.id || shown.prompt !== fullPrompt || shown.target?.selector !== '.card' || !Date.parse(pickedUpAt)) {
+    fail('following the hook instruction must return the full order and acknowledge its pickup')
+  }
+  const byPill = JSON.parse(run(['show', '#1'], { CODEX_THREAD_ID: AGENT_ID }))
+  if (byPill.id !== created.id || readStored().pickedUpAt !== pickedUpAt) fail('re-reading an open order by pill must preserve the first pickup')
+  pass('hook points to full context by durable id and show records pickup once')
 
   const slowIdentity = await (await fetch(`${BASE}/.identity`)).json()
   const relay = spawn(process.execPath, ['--input-type=module', '-e', `
@@ -118,6 +130,23 @@ try {
   const saved = JSON.parse(fs.readFileSync(path.join(STORE, 'store.json'), 'utf8')).pins[0]
   if (saved.status !== 'resolved') fail('resolved state was not persisted')
   pass('resolve persists completion and reports the correct evidence requirement')
+  const resolvedHook = execFileSync(process.execPath, [HOOK], {
+    env: { ...ENV, CODEX_THREAD_ID: AGENT_ID },
+    input: JSON.stringify({ prompt: 'Nudge 1' }), encoding: 'utf8', timeout: 5000,
+  })
+  const resolvedContext = JSON.parse(resolvedHook).hookSpecificOutput?.additionalContext || ''
+  if (!resolvedContext.includes('REFERENCED nudge_1 (#1, already resolved)')) fail('the hook must report the resolved state')
+  JSON.parse(run(['show', created.id], { CODEX_THREAD_ID: AGENT_ID }))
+  if (readStored().status !== 'resolved' || readStored().pickedUpAt !== pickedUpAt) fail('reading a resolved order must leave its state and pickup intact')
+  const unread = await (await fetch(`${BASE}/comments`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ text: 'Resolved without opening', url: 'http://localhost:5175/card' }),
+  })).json()
+  run(['resolve', unread.id, '--wait-evidence', '0'])
+  const archived = JSON.parse(run(['show', unread.id], { CODEX_THREAD_ID: AGENT_ID }))
+  if (archived.status !== 'resolved' || readStored(unread.id).pickedUpAt) fail('reading an unread resolved order must not backfill pickup')
+  pass('resolved references retain their state and original pickup')
 
   const portPins = []
   for (const url of ['http://localhost:5175/exact', 'http://localhost:51750/prefix', 'http://localhost:5199/?from=:5175', 'http://localhost:80/explicit', 'http://localhost/implicit', 'http://localhost:8000/prefix']) {
