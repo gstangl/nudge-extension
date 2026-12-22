@@ -7,6 +7,14 @@ bump lands here in the same change — no silent releases.
 
 The changelog is English throughout.
 
+## 1.0.0-beta.13 — 2026-12-22 (Hook pickup)
+
+Chrome numeric build: `1.0.0.14`; displayed version: `1.0.0-beta.13`.
+
+- Prompt hooks direct agents to `groundworks-nudge show` with the stored Nudge
+  ID. Reading the full order confirms pickup to the browser. Hook previews
+  and resolved-order reads leave the order state intact.
+
 ## 1.0.0-beta.12 · Bridge 0.25.0 — 2026-12-20 (T3 thread status)
 
 Chrome numeric build: `1.0.0.13`; displayed version: `1.0.0-beta.12`.

@@ -146,6 +146,8 @@ in Chromium; it is not a blanket Safari acceptance claim:
   is unavailable, even when the host is assigned to another session.
   When that session reads the order (`show`, `context`), the page also learns
   that it was picked up (`pickedUpAt`); the state words keep their meaning.
+  A hook preview points to `show` for the full order. Showing the preview
+  itself leaves pickup pending.
   On a verified preview, the page also receives the runtime and optional
   T3 thread link and activity. An input request belongs to a thread, not
   necessarily to a specific order. Switching from thread A to B changes

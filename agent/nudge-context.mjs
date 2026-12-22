@@ -22,8 +22,8 @@ const PORT = Number(process.env.NUDGE_PORT || 4700)
 let PIN_DIR = resolveStoreDir()
 
 // The user's prompt (hook stdin JSON) — scanned for nudge references ("Nudge 123",
-// "nudge_123", "#123"): a named nudge gets its FULL context injected right here,
-// so referencing marked numbers is instant — no wake, no skill ceremony.
+// "nudge_123", "#123"): a named nudge gets a preview and the command to read it.
+// The preview alone does not acknowledge the order.
 let promptText = ''
 try { promptText = String(JSON.parse(fs.readFileSync(0, 'utf8')).prompt || '') } catch { /* no stdin payload */ }
 
@@ -97,6 +97,7 @@ const lines = [`[Nudge] ${status}`]
 const markOf = (t) => t?.part ? `${t.part.label} [${t.part.id}] in ${t.selector || '?'}` : t?.selector
 const unitPhrase = (p) => p.units?.length ? p.units.map(u => `${u.label} [${u.id}]`).join(' + ').slice(0, 200) : null
 const intentPhrase = (p) => p.intent ? `intent ${p.intent.id} (${p.intent.label}) on ${unitPhrase(p)}` : null
+const readCommand = (id) => /^(?:nudge|pin)_\d+$/.test(id) ? `\`groundworks-nudge show ${id}\`` : null
 if (age <= 15 && (useSel ? selection : newestPin)) {
   // multi-selection (Shift+click): several elements are ONE mark
   const multiLine = (targets) => targets?.length
@@ -111,10 +112,12 @@ if (age <= 15 && (useSel ? selection : newestPin)) {
   } else {
     const said = newestPin.text ? `"${newestPin.text.slice(0, 120)}"` : null
     const text = intentPhrase(newestPin) ? `${intentPhrase(newestPin)}${said ? ` · ${said}` : ''}` : said || '[mark only]'
+    const command = readCommand(newestPin.id)
     lines.push(
       `CURRENT MARK (${newestPin.id}, pill #${labelOf(newestPin.id)}, ${age} min ago): ${text}`,
       `  Element: ${unitPhrase(newestPin) || (newestPin.targets?.length ? `${newestPin.targets.length} elements (${newestPin.targets.map(markOf).join(' · ').slice(0, 120)})` : markOf(newestPin.target) || '?')} · ${routeOf(newestPin.url)}${newestPin.status === 'resolved' ? ' · already answered' : ''}`,
       `When the user says "this"/"this spot", they mean THIS mark. Screenshot: ${path.join(PIN_DIR, 'shots', `${newestPin.id}.png`)}`,
+      ...(command ? [`  For the full nudge, use ${command}.`] : []),
     )
   }
 } else {
@@ -212,10 +215,12 @@ for (const p of refPins) {
     p.owner?.label ? `Agent: ${p.owner.label}` : null,
     p.amendments?.length ? `${p.amendments.length} amendment(s)` : null,
   ].filter(Boolean).join(' · ')
+  const command = readCommand(p.id)
   lines.push(
     `REFERENCED ${p.id} (#${labelOf(p.id)}, ${p.status === 'open' ? 'open' : 'already resolved'}): ${text}`,
     `  Element: ${els} · ${routeOf(p.url)}${p.target?.innerText ? ` · Text: "${p.target.innerText.slice(0, 60)}"` : ''}${extra ? ` · ${extra}` : ''}`,
-    `  Details: ${path.join(PIN_DIR, 'inbox', `${p.id}.md`)}${p.screenshot ? ` · Screenshot: ${path.join(PIN_DIR, p.screenshot)}` : ''}`,
+    ...(command ? [`  Read the full nudge with ${command}.`] : []),
+    ...(p.screenshot ? [`  Screenshot: ${path.join(PIN_DIR, p.screenshot)}`] : []),
   )
 }
 
@@ -225,9 +230,8 @@ for (const p of refPins) {
 const open = pins.filter(p => p.status === 'open')
 if (open.length) {
   lines.push(`Open nudges (${open.length}) — explicitly named ids first, otherwise oldest-first (groundworks-nudge); [Mark] = anchor only.`)
-  // #N is the pill number on the page (what the user says), nudge_N the
-  // identity behind it (files, commits, CHANGELOG) — both on one line, so the
-  // agent gets from the spoken number straight to the inbox file.
+  lines.push('  For an assigned nudge, read it with `groundworks-nudge show <id>` to confirm pickup.')
+  // #N is the pill number on the page. The stored id names the exact order.
   lines.push('  Format: #pill-number (id) · gist · route')
   for (const p of open.slice(0, 10)) {
     const gist = p.intent
