@@ -17,7 +17,7 @@ function fixture() {
   const environment = { WebSocket: Socket, WS: 'ws://localhost:4821', location: { href: 'http://task-a.app.localhost:1355/fixture' },
     browserSource: { browser:'chromium',session:'test_session',tab:'test_tab',document:'test_document' },
     document: { hidden:false, addEventListener() {} }, window: { addEventListener() {} },
-    wsOk:false, agentLive:true, agentLabel:'Owner A', agentWake:'pull', agents:[], bridgeCapabilities:{}, allPins:[],
+    mode:'idle', wsOk:false, agentLive:true, agentLabel:'Owner A', agentWake:'pull', agents:[], bridgeCapabilities:{}, allPins:[],
     NUDGE_PLATFORM:{developmentReload:false}, statusMenu:menu, whoMenu:menu,
     notify:vi.fn(), updatePill:vi.fn(), flushQueue:vi.fn(), acceptPins:vi.fn(), renderWhoMenu:vi.fn(), renderStatusMenu:vi.fn(),
     captureAfter:vi.fn(), splitLabel:name=>({name}), chrome:{runtime:{sendMessage:vi.fn()}}, setTimeout,clearTimeout,
@@ -34,7 +34,10 @@ describe('single-owner connection startup and recovery',()=>{
     f.ready(); f.connect(); f.onVisibility(); f.connect()
     expect(f.sockets).toHaveLength(1)
     f.sockets[0].open()
-    expect(f.sockets[0].sent).toEqual([{type:'hello',url:f.environment.location.href,browserSource:f.environment.browserSource}])
+    expect(f.sockets[0].sent).toEqual([{type:'hello',url:f.environment.location.href,browserSource:f.environment.browserSource,active:true}])
+    f.environment.mode='off'
+    f.onVisibility()
+    expect(f.sockets[0].sent.at(-1).active).toBe(false)
   })
   it('ignores all callbacks from a retired socket without closing its replacement',()=>{
     const f=fixture(); f.ready(); f.connect()
@@ -53,6 +56,9 @@ describe('single-owner connection startup and recovery',()=>{
     expect(f.state().wsOk).toBe(false)
     await vi.advanceTimersByTimeAsync(3000)
     expect(f.sockets).toHaveLength(2)
+    f.environment.mode='off'
+    f.sockets[1].open()
+    expect(f.sockets[1].sent[0].active).toBe(false)
     f.stop(); f.sockets[1].close()
     await vi.advanceTimersByTimeAsync(10000)
     expect(f.sockets).toHaveLength(2)

@@ -206,6 +206,7 @@
   const chromeWatch = new MutationObserver(() => { if (!dead) { followOff(); applyChrome() } })
   chromeWatch.observe(document.documentElement, { attributes: true, attributeFilter: ['data-nudge-chrome'] })
   function setMode(next) {
+    const activeChanged = (mode === 'off') !== (next === 'off')
     mode = next
     applyChrome()
     btnPick.classList.toggle('active', next === 'picking')
@@ -216,6 +217,7 @@
     document.documentElement.style.cursor = next === 'picking' ? 'crosshair' : ''
     // a page's own send control (see "declared send") works while Nudge is on
     document.documentElement.toggleAttribute('data-nudge-send-ready', next !== 'off')
+    if (activeChanged) sendHello()
     updatePill() // toolbar icon reflects on/off
     saveSnap() // leaving the composer also CLEARS the restore point (see below)
   }
@@ -1425,7 +1427,7 @@
     if (await ensureSource()) {
       sourceTries = 0
       // the bridge learnt this tab without its identity; tell it again
-      try { if (sock?.readyState === 1) sock.send(JSON.stringify({ type: 'hello', url: location.href, browserSource })) } catch { /* connection changed */ }
+      sendHello()
     } else if (!dead) {
       sourceTimer = setTimeout(keepSource, SOURCE_RETRY_MS[Math.min(sourceTries++, SOURCE_RETRY_MS.length - 1)])
     }
@@ -2010,6 +2012,14 @@
     try { chrome.runtime.sendMessage({ type: 'nudge-state', active: mode !== 'off', bridgeOk: wsOk, agentLive, open: openCount }) } catch { /* extension reloading */ }
   }
   let sock, retryTimer, retryDelay = 3000, hadOutage = false, lastHelloUrl = null
+  function sendHello() {
+    if (dead || sock?.readyState !== 1) return
+    try {
+      // A quiet page can still send while the toolbar is switched off elsewhere.
+      sock.send(JSON.stringify({ type: 'hello', url: location.href, browserSource, active: mode !== 'off' }))
+      lastHelloUrl = location.href
+    } catch { /* connection changed */ }
+  }
   // A handshake that never completes keeps the socket CONNECTING, and connect()
   // refuses to open a second one meanwhile: without a bound the tab stayed
   // offline until the browser gave up on its own (2026-12-13).
@@ -2030,7 +2040,7 @@
     current.onopen = () => {
       if (sock === current) clearTimeout(handshakeTimer)
       if (dead || sock !== current) return
-      try { current.send(JSON.stringify({ type: 'hello', url: location.href, browserSource })); lastHelloUrl = location.href } catch { /* racing close */ }
+      sendHello()
       if (hadOutage) { notify('check', 'Bridge reconnected'); hadOutage = false }
       wsOk = true; retryDelay = 3000; updatePill(); flushQueue()
     }
@@ -2080,7 +2090,7 @@
     if (!wsOk) { retryDelay = 3000; connect() }
     else {
       flushQueue()
-      try { sock.send(JSON.stringify({ type: 'hello', url: location.href, browserSource })); lastHelloUrl = location.href } catch { /* connection changed */ }
+      sendHello()
     }
   }
   window.addEventListener('focus', onVisibility)

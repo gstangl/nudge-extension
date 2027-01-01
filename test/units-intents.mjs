@@ -15,7 +15,7 @@
 // of its nudges (waiting, done) and can pull an open one back. Own bridge on
 // side port 4796, page server 5197.
 import { chromium } from 'playwright'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import http from 'node:http'
 import fs from 'node:fs'
 import path from 'node:path'
@@ -108,6 +108,12 @@ try {
   const waitEvent = async (n, state) => { for (let i = 0; i < 80; i++) { const ev = await events(); if (ev.length >= n && (!state || ev.at(-1).state !== 'sending')) return ev.at(-1); await sleep(100) } return null }
   const settledEvent = async (n) => { for (let i = 0; i < 80; i++) { const ev = (await events()).filter(x => x.state !== 'sending'); if (ev.length >= n) return ev.at(-1); await sleep(100) } return null }
   const ready = () => q('document.documentElement.hasAttribute("data-nudge-send-ready")')
+  const active = page => {
+    const status = execFileSync(process.execPath, [path.join(HERE, '../agent/groundworks-nudge.mjs'), 'status'], {
+      env: { ...process.env, NUDGE_PORT: String(PORT), NUDGE_STORE: STORE }, encoding: 'utf8', timeout: 8000,
+    })
+    return JSON.parse(status).tabs.find(tab => tab.url === page.url())?.active
+  }
   const toggle = () => sw.evaluate(async (port) => { const [t] = await chrome.tabs.query({ url: [`http://localhost:${port}/*`] }); await chrome.tabs.sendMessage(t.id, { type: 'nudge-toggle' }) }, PAGE)
 
   // ---------- U1: a trusted click sends the choice across rounds ----------
@@ -159,10 +165,12 @@ try {
     await click('pick-b')
     await toggle(); await sleep(500)
     const off = await ready()
+    const reportedOff = active(p)
     await click('go'); await sleep(900)
     const n = readPins().length
     await toggle(); await sleep(500)
     if (off) fail('U4: the ready mark must go while Nudge is off')
+    else if (reportedOff !== false || active(p) !== true) fail('U4: status must follow both toggles without a reload')
     else if (n !== 2) fail('U4: a click while off must not send')
     else if (!await ready()) fail('U4: the ready mark must return when Nudge is on again')
     else pass('U4 switched off, Nudge neither sends nor claims to be ready')
@@ -371,8 +379,10 @@ try {
     const live = await state()
     await p11.reload({ waitUntil: 'domcontentloaded' }); await sleep(500)
     const plain = await state() // the page has not declared itself quiet yet: off holds
+    const plainActive = active(p11)
     await quiet(true); await sleep(400)
     const late = await state()
+    const quietActive = active(p11)
     await p11.keyboard.press('p'); await sleep(200)
     const key = await state()
     const count = readPins().length
@@ -380,8 +390,11 @@ try {
     const pin = await nextPin(count + 1)
     await quiet(false); await sleep(300)
     const left = await state()
+    const leftActive = active(p11)
     await off(false); await sleep(300)
     if (!live.ready || live.pill) fail(`U11: switching off elsewhere must leave the quiet page ready and bare, got ${JSON.stringify(live)}`)
+    else if (plainActive !== false || quietActive !== true || leftActive !== false || active(p11) !== true)
+      fail('U11: status must follow the effective state on reload, entering and leaving quiet mode, and re-enabling')
     else if (plain.ready || plain.pill) fail(`U11: off must hold until the page declares itself quiet, got ${JSON.stringify(plain)}`)
     else if (!late.ready || late.pill) fail(`U11: a page that turns quiet while off must become ready, got ${JSON.stringify(late)}`)
     else if (key.pill) fail('U11: while off, P must not bring the tools up')

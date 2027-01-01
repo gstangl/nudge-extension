@@ -7,6 +7,15 @@ bump lands here in the same change — no silent releases.
 
 The changelog is English throughout.
 
+## Unreleased
+
+### Added
+
+- `groundworks-nudge status` now reports `tabs[].active` so you can tell a
+  switched-off tab from a disconnected one. A quiet page that can still send
+  reports `true`. Older extensions omit the field. Suite U checks toggling
+  without a reload (U4) and entering and leaving quiet mode (U11).
+
 ## 1.0.0-beta.13 — 2026-12-22 (Hook pickup)
 
 Chrome numeric build: `1.0.0.14`; displayed version: `1.0.0-beta.13`.
