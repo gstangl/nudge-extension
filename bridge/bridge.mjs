@@ -24,7 +24,7 @@ import { previewHost } from '../agent/preview-hosts.mjs'
 
 import { matchesThread, threadKey, threadStatus } from '../agent/t3-status.mjs'
 
-const VERSION = '0.25.0'
+const VERSION = '0.26.0'
 const PORT = Number(process.env.NUDGE_PORT || 4700)
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const log = (...a) => console.error('[nudge-bridge]', ...a)
@@ -423,6 +423,7 @@ function registerDocument(ws, hello) {
   const source = sanitizeBrowserSource(hello.browserSource)
   const url = typeof hello.url === 'string' && hello.url.length <= 2000 ? hello.url : ''
   ws.meta = { url, browserSource: null }
+  if (typeof hello.active === 'boolean') ws.meta.active = hello.active
   if (!source || !routeOf(url)) return
   const key = sourceTab(source)
   const current = currentDocuments.get(key)

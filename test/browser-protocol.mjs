@@ -101,6 +101,9 @@ try {
   const old = await client({ ...source, tab: 'reload_tab' })
   const other = await client({ ...source, tab: 'other_tab' })
   const legacy = await client(undefined)
+  const identity = await (await fetch(`${base}/.identity`)).json()
+  const legacyTab = identity.tabs.find(tab => !tab.browserSource)
+  assert(legacyTab && !('active' in legacyTab), 'older tabs must not be reported as switched off')
   const reloadSource = { ...source, tab: 'reload_tab' }
   const reloadId = await pending(reloadSource)
   const staleRequest = capture(old, reloadId)
